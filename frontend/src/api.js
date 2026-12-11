@@ -71,3 +71,6 @@ api.auditVerify = () => request("/audit/verify");
 api.audit = (date, helper) =>
   request(`/audit?date=${encodeURIComponent(date)}${helper ? `&helper=${encodeURIComponent(helper)}` : ""}`);
 api.checksOn = (day) => request(`/checks?day=${encodeURIComponent(day)}`);
+
+// Step 6 (owner)
+api.dashboard = () => request("/dashboard");

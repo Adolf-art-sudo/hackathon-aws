@@ -176,6 +176,7 @@ ROUTES = {
     ("POST", "/alerts/seen"): (OWNER, lambda e, s: checks_api.mark_alerts_seen(e, reply, read_json, S(), s)),
     ("GET", "/admin/sample-data"): (OWNER, lambda e, s: checks_api.sample_summary(e, reply, S(), s)),
     ("POST", "/admin/sample-data/reset"): (OWNER, lambda e, s: checks_api.reset_sample(e, reply, read_json, S(), s)),
+    ("GET", "/dashboard"): (OWNER, lambda e, s: owner_api.dashboard(e, reply, S(), s)),
     ("GET", "/reconciliation"): (OWNER, lambda e, s: owner_api.reconciliation(e, reply, S(), s)),
     ("GET", "/audit"): (OWNER, lambda e, s: owner_api.audit_timeline(e, reply, S(), s)),
     ("GET", "/audit/verify"): (OWNER, lambda e, s: owner_api.audit_verify(e, reply, S(), s)),

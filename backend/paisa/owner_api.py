@@ -29,6 +29,25 @@ def reconciliation(event, reply, store, session) -> dict:
     return reply(200, report)
 
 
+OLDER_LOOKBACK_DAYS = 7
+
+
+def dashboard(event, reply, store, session, now=None) -> dict:
+    """Owner home: today's Pakka / Kacha and the chase list. One call, no AI, no math of its own:
+    everything comes from recon.compute() (the same numbers GET /reconciliation shows for today)."""
+    now = now or checks.now_pkt()
+    report = recon.compute(store, businessday.business_date(now), now, lookback_days=OLDER_LOOKBACK_DAYS)
+    return reply(200, {
+        "date": report["date"],
+        "generated_at": report["generated_at"],
+        "totals": {"pakka": report["totals"]["pakka"], "kacha": report["totals"]["kacha"],
+                   "kacha_by_kind": report["totals"]["kacha_by_kind"]},
+        "chase": report["kacha_items"],
+        "older": report["older_unpaid"],
+        "alerts_unseen": sum(1 for a in store.list_alerts() if not a.get("seen")),
+    })
+
+
 def audit_verify(event, reply, store, session) -> dict:
     return reply(200, audit_chain.verify(store.audit_entries(), store.audit_head()))
 

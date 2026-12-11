@@ -14,7 +14,7 @@ Money buckets (each rupee is counted in at most one bucket):
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Callable, Iterable
 
 from . import businessday, checks, checks_api
@@ -29,6 +29,7 @@ class KachaItem:
     amount: int
     kind: str  # pending_payment | released_unpaid | probable_awaiting (| cheque)
     ref: dict
+    at: str | None = None  # when the item arose (ISO); the chase list ranks equal amounts oldest first
 
 
 def _amount(v) -> int:
@@ -50,6 +51,14 @@ def credit_time(p: dict) -> str:
     return p.get("credited_at") or p["received_at"]
 
 
+def _check_ref(c: dict) -> dict:
+    """What the owner needs to see on a chase line. No personal data beyond the helper's name."""
+    return {"check_id": c["check_id"], "helper_id": c.get("helper_id"),
+            "helper_name": c.get("helper_name") or c.get("helper_id"), "reason": c.get("release_reason"),
+            "created_at": c["created_at"], "released_at": c.get("released_at"), "verdict": c["verdict"],
+            "sample": bool(c.get("sample"))}
+
+
 # ---- Kacha sources (append Step 8 cheques here) -------------------------------------------------
 @dataclass
 class Ctx:
@@ -63,28 +72,32 @@ class Ctx:
 def pending_payments(ctx: Ctx) -> Iterable[KachaItem]:
     for p in ctx.payments.values():
         if p.get("status") == "incoming_pending" and datetime.fromisoformat(p["received_at"]) < ctx.end:
-            yield KachaItem(f"txn:{p['txn_id']}", _amount(p["amount"]), "pending_payment", public_payment(p))
+            yield KachaItem(f"txn:{p['txn_id']}", _amount(p["amount"]), "pending_payment", public_payment(p),
+                            p["received_at"])
 
 
 def released_unpaid(ctx: Ctx) -> Iterable[KachaItem]:
     for c in ctx.day_checks:
         if c.get("released") and c["verdict"] != checks.PAKKA:
-            yield KachaItem(_check_key(c), _check_amount(c), "released_unpaid", {"check_id": c["check_id"]})
+            yield KachaItem(_check_key(c), _check_amount(c), "released_unpaid", _check_ref(c),
+                            c.get("released_at") or c["created_at"])
 
 
 def probable_awaiting(ctx: Ctx) -> Iterable[KachaItem]:
     for c in ctx.day_checks:
         if c["verdict"] == checks.PROBABLE:
-            yield KachaItem(_check_key(c), _check_amount(c), "probable_awaiting", {"check_id": c["check_id"]})
+            yield KachaItem(_check_key(c), _check_amount(c), "probable_awaiting", _check_ref(c), c["created_at"])
 
 
 KACHA_SOURCES: list[Callable[[Ctx], Iterable[KachaItem]]] = [pending_payments, released_unpaid, probable_awaiting]
 
 
-def kacha(ctx: Ctx) -> tuple[int, dict, list[KachaItem]]:
-    """Deduplicated Kacha total, per-kind totals and the counted items."""
-    seen, counted = set(), []
-    for source in KACHA_SOURCES:
+def kacha(ctx: Ctx, sources=None, seen: set | None = None) -> tuple[int, dict, list[KachaItem]]:
+    """Deduplicated Kacha total, per-kind totals and the counted items.
+    `seen` = money keys already counted elsewhere (it is extended), so nothing is counted twice across calls."""
+    seen = set() if seen is None else seen
+    counted: list[KachaItem] = []
+    for source in (sources or KACHA_SOURCES):
         for item in source(ctx):
             if item.key in seen:
                 continue
@@ -101,7 +114,15 @@ def kacha(ctx: Ctx) -> tuple[int, dict, list[KachaItem]]:
 
 
 # ---- the report ---------------------------------------------------------------------------------
-def compute(store, day: date, now: datetime | None = None) -> dict:
+OLDER_SOURCES = [released_unpaid, probable_awaiting]
+
+
+def chase_order(items: list[KachaItem]) -> list[KachaItem]:
+    """Biggest amount first; equal amounts: oldest first."""
+    return sorted(items, key=lambda i: (-i.amount, i.at or ""))
+
+
+def compute(store, day: date, now: datetime | None = None, lookback_days: int = 0) -> dict:
     now = now or checks.now_pkt()
     start, end = businessday.window(day)
     # Re-match waiting checks first so statuses are current ("baad mein aa gaye").
@@ -112,7 +133,15 @@ def compute(store, day: date, now: datetime | None = None) -> dict:
     # Pakka: credited during the day.
     pakka_payments = [p for p in payments.values()
                       if p.get("status") in CREDITED and businessday.contains(day, credit_time(p))]
-    kacha_total, kacha_by_kind, _ = kacha(ctx)
+    seen: set = set()
+    kacha_total, kacha_by_kind, counted = kacha(ctx, seen=seen)
+    older: list[KachaItem] = []
+    if lookback_days:
+        # Unpaid releases / PROBABLE checks from earlier days still need chasing. They are listed separately and
+        # NOT added to the day's totals (so the totals equal the plain reconciliation for the day).
+        ostart = start - timedelta(days=lookback_days)
+        older_checks = [checks_api._apply_rematch(store, c, now) for c in store.checks_between(ostart, start)]
+        _, _, older = kacha(Ctx(day, ostart, start, payments, older_checks), sources=OLDER_SOURCES, seen=seen)
 
     # Per helper.
     helpers: dict[str, dict] = {}
@@ -155,6 +184,8 @@ def compute(store, day: date, now: datetime | None = None) -> dict:
         "pending_payments": [public_payment(p) for p in payments.values()
                              if p.get("status") == "incoming_pending"
                              and datetime.fromisoformat(p["received_at"]) < end],
+        "kacha_items": [as_dict(i) for i in chase_order(counted)],
+        **({"older_unpaid": [as_dict(i) for i in chase_order(older)]} if lookback_days else {}),
         "generated_at": now.isoformat(timespec="seconds"),
     }
 

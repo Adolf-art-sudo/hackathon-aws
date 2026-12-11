@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "./api.js";
 import { LangToggle, storedLang } from "./components/LangToggle.jsx";
 import { LangContext, T } from "./i18n.jsx";
+import HisaabPage from "./pages/HisaabPage.jsx";
 import PaymentsInbox from "./pages/PaymentsInbox.jsx";
 import StaffPage from "./pages/StaffPage.jsx";
 import { logout } from "./session.js";
@@ -20,7 +21,7 @@ function Placeholder() {
 export default function App({ session }) {
   // Owner default language is Urdu (docs/DESIGN.md).
   const [lang, setLang] = useState(() => storedLang("pp.lang", "ur"));
-  const [tab, setTab] = useState(() => (window.location.hash === "#staff" ? "staff" : "paisay"));
+  const [tab, setTab] = useState(() => (window.location.hash === "#staff" ? "staff" : "hisaab"));
   const [unseen, setUnseen] = useState(0);
 
   useEffect(() => {
@@ -45,9 +46,10 @@ export default function App({ session }) {
       </header>
 
       <main className="page">
+        {tab === "hisaab" && <HisaabPage onOpenStaff={() => setTab("staff")} />}
         {tab === "paisay" && <PaymentsInbox />}
         {tab === "staff" && <StaffPage onAlertsSeen={clearBadge} />}
-        {(tab === "hisaab" || tab === "cheque") && <Placeholder />}
+        {tab === "cheque" && <Placeholder />}
         <div className="whoami">
           <span>{session?.name}</span>
           <button type="button" className="quiet" onClick={logout}><T k="logout" /></button>
@@ -68,7 +70,7 @@ export default function App({ session }) {
             </span>
             <T k={tb.k} className="tab-word" />
             {tb.id === "staff" && unseen > 0 && <span className="sr-only">({unseen})</span>}
-            {(tb.id === "hisaab" || tb.id === "cheque") && <T k="soon" className="tab-soon" />}
+            {tb.id === "cheque" && <T k="soon" className="tab-soon" />}
           </button>
         ))}
       </nav>

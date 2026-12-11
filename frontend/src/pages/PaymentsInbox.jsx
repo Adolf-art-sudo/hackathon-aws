@@ -43,7 +43,7 @@ function ResultLine({ result }) {
 }
 
 /** Kacha ("will be received") payment: owner can mark it received by hand (logged server-side). */
-function ConfirmKacha({ id, onDone }) {
+export function ConfirmKacha({ id, onDone }) {
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
   async function confirm() {

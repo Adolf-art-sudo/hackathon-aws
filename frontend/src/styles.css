@@ -274,3 +274,12 @@ button.danger { border-color: var(--red); color: var(--red); }
 .ledger-row.unpaid .amount { color: var(--red); }
 .seq { color: #5b6472; font-size: 14px; }
 .window-line { margin-top: 16px; }
+
+/* ===== Step 6: Hisaab (owner home) ===== */
+.totals.big { grid-template-columns: 1fr; gap: 14px; margin-top: 4px; }
+.totals.big .total-amount { font-size: 44px; white-space: nowrap; }
+.kind-list { list-style: none; margin: 4px 0 0; padding: 0; font-size: 17px; }
+.kind-list li { display: flex; justify-content: space-between; gap: 8px; }
+.all-pakka { font-size: 28px; color: var(--green); margin: 28px 0; text-align: center; }
+.alert-line { width: 100%; min-height: var(--tap); margin-bottom: 8px; text-align: start; color: var(--red);
+  background: var(--paper); border: 2px solid var(--red); border-radius: 2px; font-size: 18px; }

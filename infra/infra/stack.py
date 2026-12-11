@@ -242,6 +242,7 @@ class PaisaPakkaStack(Stack):
             (apigw.HttpMethod.POST, "/alerts/seen"),
             (apigw.HttpMethod.GET, "/admin/sample-data"),
             (apigw.HttpMethod.POST, "/admin/sample-data/reset"),
+            (apigw.HttpMethod.GET, "/dashboard"),
             (apigw.HttpMethod.GET, "/reconciliation"),
             (apigw.HttpMethod.GET, "/audit"),
             (apigw.HttpMethod.GET, "/audit/verify"),

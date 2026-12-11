@@ -129,6 +129,7 @@ def main():
         pg.wait_for_selector(".tabbar")
         pg.wait_for_selector(".badge", timeout=15_000)
         report(True, f"owner alert badge shows {pg.inner_text('.badge')}")
+        pg.click(".tabbar button:has-text('پیسے')")  # since Step 6 the owner lands on Hisaab, not Paisay
         pg.wait_for_selector(".kacha-line")
         pg.evaluate("document.fonts.ready")
         report(pg.locator("text=کچا — راستے میں").count() >= 1, "kacha payment labelled in Paisay (ur)")
@@ -163,7 +164,8 @@ def main():
         pg.click("[role=alertdialog] button.quiet")  # CANCEL: the owner runs the reset before the demo
         report(pg.locator("[role=alertdialog]").count() == 0, "reset dialog cancelled, nothing deleted")
         pg.click(".tabbar button:has-text('حساب')")
-        report(pg.locator("text=جلد آ رہا ہے").count() == 1, "Hisaab placeholder")
+        pg.wait_for_selector(".total-amount")
+        report(pg.locator(".total-amount").count() == 2, "Hisaab home shows Pakka + Kacha")
         report(not errors, f"owner: no browser errors {errors[:2]}")
         b.close()
     sys.exit(0 if ok else 1)

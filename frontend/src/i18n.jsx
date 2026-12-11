@@ -190,6 +190,23 @@ const S = {
   prevDay: { roman: "Pichla din", ur: "پچھلا دن", en: "Previous day" },
   nextDay: { roman: "Agla din", ur: "اگلا دن", en: "Next day" },
   dayWindow: { roman: "{a} se {b} tak", ur: "{a} سے {b} تک", en: "{a} to {b}" },
+  chaseTitle: { roman: "Wasool karna baaqi", ur: "وصول کرنا باقی", en: "Still to collect" },
+  olderTitle: { roman: "Purane baaqi", ur: "پرانے باقی", en: "Older, still unpaid" },
+  allPakka: { roman: "Sab pakka hai ✓", ur: "سب پکا ہے ✓", en: "All pakka ✓" },
+  chasePending: {
+    roman: "{who} ke paisay raste mein hain — abhi pakka nahi",
+    ur: "{who} کے پیسے راستے میں ہیں — ابھی پکے نہیں",
+    en: "Money from {who} is on the way — not confirmed yet",
+  },
+  chaseProbable: {
+    roman: "{name} ka check: shayad sahi hai — aap faisla karein",
+    ur: "{name} کا چیک: شاید درست ہے — آپ فیصلہ کریں",
+    en: "{name}'s check: probably right — you decide",
+  },
+  alertLine: { roman: "{n} naye alert — Staff dekhein", ur: "{n} نئے الرٹ — اسٹاف دیکھیں", en: "{n} new alerts — open Staff" },
+  kind_pending_payment: { roman: "Raste mein", ur: "راستے میں", en: "On the way" },
+  kind_released_unpaid: { roman: "Bina tasdeeq", ur: "بغیر تصدیق", en: "Released unpaid" },
+  kind_probable_awaiting: { roman: "Aap ke faisle ka intezar", ur: "آپ کے فیصلے کا انتظار", en: "Awaiting your decision" },
   pakkaTotal: { roman: "Pakka", ur: "پکا", en: "Pakka" },
   kachaTotal: { roman: "Kacha", ur: "کچا", en: "Kacha" },
   kachaHint: {
