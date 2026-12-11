@@ -2,7 +2,7 @@
 // Tests the forwarder's security gate with made-up headers (nayapay.com is the trusted domain).
 const test = require('node:test');
 const assert = require('node:assert');
-const { checkTrust, htmlToText, buildText, SEARCH_QUERY } = require('./gmail-forwarder.gs');
+const { checkTrust, htmlToText, buildText, parseCutoff, buildQuery, isAfterCutoff, SEARCH_QUERY_BASE } = require('./gmail-forwarder.gs');
 
 const GOOD_AR = 'mx.google.com;\r\n       dkim=pass header.i=@nayapay.com header.s=sel1 header.b=AbCdEf;\r\n' +
   '       spf=pass (google.com: domain of service@nayapay.com designates 1.2.3.4 as permitted sender) smtp.mailfrom=service@nayapay.com;\r\n' +
@@ -95,8 +95,31 @@ test('request text = subject + plain + html text; capped', () => {
   assert.ok(buildText('s', 'x'.repeat(40000), '').length <= 15000);
 });
 
-test('search query matches the required filter and skips handled mail', () => {
-  assert.match(SEARCH_QUERY, /from:service@nayapay\.com subject:"You got Rs\."/);
-  assert.match(SEARCH_QUERY, /-label:PaisaPakka\/sent/);
-  assert.match(SEARCH_QUERY, /-label:PaisaPakka\/rejected/);
+test('search query = required filter + not yet handled + only after START_AFTER', () => {
+  const q = buildQuery(1765470000);
+  assert.match(q, /from:service@nayapay\.com subject:"You got Rs\."/);
+  assert.match(q, /-label:PaisaPakka\/sent/);
+  assert.match(q, /-label:PaisaPakka\/rejected/);
+  assert.match(q, / after:1765470000$/);
+  assert.ok(q.startsWith(SEARCH_QUERY_BASE));
+});
+
+test('no cutoff = no search (old e-mails can never be forwarded by accident)', () => {
+  assert.throws(() => buildQuery(null), /START_AFTER/);
+  assert.throws(() => buildQuery(0), /START_AFTER/);
+});
+
+test('START_AFTER must be epoch SECONDS', () => {
+  assert.strictEqual(parseCutoff('1765470000'), 1765470000);
+  assert.strictEqual(parseCutoff(' 1765470000 '), 1765470000);
+  for (const bad of [null, undefined, '', 'abc', '-5', '1765470000000' /* milliseconds */, '17654.7', '0']) {
+    assert.strictEqual(parseCutoff(bad), null, String(bad));
+  }
+});
+
+test('messages older than the cutoff are skipped, newer ones kept (per-message check)', () => {
+  const cutoff = 1765470000;
+  assert.strictEqual(isAfterCutoff((cutoff - 1) * 1000, cutoff), false);
+  assert.strictEqual(isAfterCutoff(cutoff * 1000, cutoff), true);
+  assert.strictEqual(isAfterCutoff((cutoff + 60) * 1000, cutoff), true);
 });

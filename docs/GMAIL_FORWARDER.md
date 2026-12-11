@@ -8,7 +8,10 @@ Cost: free (Google Apps Script + Gmail). No new AWS resources.
 
 ## What it does, and what it refuses to do
 
-- Looks for `from:service@nayapay.com subject:"You got Rs."` that is not yet labelled.
+- Looks for `from:service@nayapay.com subject:"You got Rs."` that is not yet labelled **and was received after
+  the start moment** (`START_AFTER`, set to "now" by `setup()`). Older payment e-mails (with real payers' names)
+  are never looked at, so installing the script cannot flood Paisa Pakka with history. Without `START_AFTER` the
+  script refuses to run.
 - **Forwards only genuine NayaPay mail.** It reads the `Authentication-Results` header that Gmail itself added
   and requires **all** of: `dmarc=pass`, `header.from=nayapay.com`, `dkim=pass` with `header.i=@nayapay.com`,
   and a `From:` of exactly `service@nayapay.com`. A forged e-mail fails this and **never creates a payment**.
@@ -37,13 +40,17 @@ Cost: free (Google Apps Script + Gmail). No new AWS resources.
    | `INGEST_TOKEN` | the token from step 1 |
 
    Save. (They live only inside Google's script settings, not in the code.)
+   Do **not** add `START_AFTER` yourself: `setup()` (step 6) creates it.
 5. Back in **Editor**, choose the function **`dryRun`** in the drop-down and press **Run**.
    - Google asks for permission: **Review permissions** -> choose your account -> if you see "Google hasn't
      verified this app", click **Advanced** -> **Go to Paisa Pakka Gmail forwarder (unsafe)** -> **Allow**.
      (It is your own script; it needs to read Gmail, edit labels and call the internet.)
-   - Open **Execution log**. Each NayaPay e-mail shows `WOULD SEND` (genuine) or `WOULD REJECT` with a reason.
+   - Open **Execution log**. Before `setup()` it says START_AFTER is not set (nothing would be sent). After
+     `setup()` each new NayaPay e-mail shows `WOULD SEND` (genuine) or `WOULD REJECT` with a reason.
      Nothing is sent or labelled by a dry run.
-6. Choose **`installTrigger`** and press **Run**. This creates the every-minute trigger.
+6. Choose **`setup`** and press **Run**. It sets `START_AFTER` to the current moment (check: Project Settings ->
+   Script properties now shows `START_AFTER`, a 10-digit number) and creates the every-minute trigger.
+   Running `setup` again keeps the existing `START_AFTER` (it never moves forward by accident).
    (Check: the clock icon **Triggers** on the left lists `run - Time-driven - Every minute`.)
 7. **First real test:** receive (or ask a friend to send) a small NayaPay payment such as Rs. 1. Within about
    two minutes the e-mail gets the label `PaisaPakka/sent` and the payment appears in Paisa Pakka ->
@@ -56,6 +63,9 @@ Cost: free (Google Apps Script + Gmail). No new AWS resources.
 - **A payment is missing:** look in Gmail for the label `PaisaPakka/rejected`. If a genuine NayaPay e-mail is
   there, open **Executions** -> the run's log: the reason says which check failed (for example the DKIM result).
   Genuine mail should never be rejected; if it is, do not weaken the check: tell the developer.
+- **Move the cutoff:** only e-mails received after `START_AFTER` are used. To ignore everything up to now (for
+  example after a long pause) run `resetCutoffToNow`. To go back in time on purpose, edit `START_AFTER` in Script
+  properties (epoch **seconds**, 10 digits; milliseconds are refused).
 - **Stop forwarding:** in **Triggers**, delete the `run` trigger. To remove all access: <https://myaccount.google.com/permissions>
   -> the script -> **Remove access**.
 - **Rotate the token:** change it in SSM (`/paisa-pakka/ingest-token`), redeploy, then update `INGEST_TOKEN` in Script properties.

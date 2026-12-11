@@ -9,6 +9,9 @@
  * Secrets are NOT in this file. Put them in Project Settings > Script properties:
  *   INGEST_URL    e.g. https://<api-id>.execute-api.<region>.amazonaws.com/sms/ingest
  *   INGEST_TOKEN  the ingest token (see docs/GMAIL_FORWARDER.md)
+ * Set automatically by setup() (do not type it):
+ *   START_AFTER   epoch seconds. Only e-mails received AFTER this moment are ever looked at, so old payment
+ *                 e-mails (real payers' names) are never forwarded. run() refuses to work without it.
  * Setup guide: docs/GMAIL_FORWARDER.md
  */
 
@@ -23,10 +26,27 @@ var MAX_TEXT_CHARS = 15000;
 // Only Gmail's own header is trusted: it is the topmost Authentication-Results and starts with this id.
 var TRUSTED_AUTHSERV_ID = 'mx.google.com';
 
-var SEARCH_QUERY = 'from:' + SENDER + ' subject:"' + SUBJECT_PHRASE + '" -label:' + LABEL_SENT +
+var SEARCH_QUERY_BASE = 'from:' + SENDER + ' subject:"' + SUBJECT_PHRASE + '" -label:' + LABEL_SENT +
   ' -label:' + LABEL_REJECTED;
 
 // ---- Pure functions (no Gmail calls; unit-tested with Node: forwarders/gmail-forwarder.test.js) ---
+
+/** START_AFTER property -> epoch seconds (integer), or null if missing/invalid (e.g. milliseconds by mistake). */
+function parseCutoff(value) {
+  if (value === null || value === undefined || !/^\d{9,10}$/.test(String(value).trim())) return null;
+  return parseInt(String(value).trim(), 10);
+}
+
+/** Gmail search: the base filter plus `after:<epoch seconds>` (Gmail accepts epoch seconds). */
+function buildQuery(startAfter) {
+  if (!startAfter) throw new Error('START_AFTER is not set. Run setup() once.');
+  return SEARCH_QUERY_BASE + ' after:' + startAfter;
+}
+
+/** Second line of defence: Gmail's `after:` works per thread, so also check each message's own date. */
+function isAfterCutoff(dateMs, startAfter) {
+  return dateMs / 1000 >= startAfter;
+}
 
 /** Split a raw RFC 822 message into unfolded header [name, value] pairs, in order (top first). */
 function parseHeaders(raw) {
@@ -114,7 +134,9 @@ function config() {
   var p = PropertiesService.getScriptProperties();
   var url = p.getProperty('INGEST_URL'), token = p.getProperty('INGEST_TOKEN');
   if (!url || !token) throw new Error('Set INGEST_URL and INGEST_TOKEN in Project Settings > Script properties.');
-  return { url: url, token: token };
+  var startAfter = parseCutoff(p.getProperty('START_AFTER'));
+  if (!startAfter) throw new Error('START_AFTER is missing or invalid. Run setup() once (it sets it to "now").');
+  return { url: url, token: token, startAfter: startAfter };
 }
 
 function post(cfg, text) {
@@ -131,9 +153,10 @@ function post(cfg, text) {
 function run() {
   var cfg = config();
   var sent = labelFor(LABEL_SENT), rejected = labelFor(LABEL_REJECTED);
-  GmailApp.search(SEARCH_QUERY, 0, MAX_THREADS_PER_RUN).forEach(function (thread) {
+  GmailApp.search(buildQuery(cfg.startAfter), 0, MAX_THREADS_PER_RUN).forEach(function (thread) {
     var forwarded = 0, failed = 0, bad = 0;
     thread.getMessages().forEach(function (msg) {
+      if (!isAfterCutoff(msg.getDate().getTime(), cfg.startAfter)) return;  // older than START_AFTER: never touched
       var verdict = checkTrust(msg.getRawContent());
       if (!verdict.ok) {
         bad++;
@@ -151,8 +174,14 @@ function run() {
 
 /** Safe check: shows what run() would do. Sends nothing, labels nothing. Check View > Logs. */
 function dryRun() {
-  GmailApp.search(SEARCH_QUERY, 0, MAX_THREADS_PER_RUN).forEach(function (thread) {
+  var startAfter = parseCutoff(PropertiesService.getScriptProperties().getProperty('START_AFTER'));
+  if (!startAfter) {
+    console.log('START_AFTER is not set yet: run() would refuse to send anything. Run setup() first.');
+    return;
+  }
+  GmailApp.search(buildQuery(startAfter), 0, MAX_THREADS_PER_RUN).forEach(function (thread) {
     thread.getMessages().forEach(function (msg) {
+      if (!isAfterCutoff(msg.getDate().getTime(), startAfter)) return;
       var v = checkTrust(msg.getRawContent());
       console.log((v.ok ? 'WOULD SEND ' : 'WOULD REJECT ') + msg.getId() + ' - ' + v.reason);
     });
@@ -160,7 +189,29 @@ function dryRun() {
   console.log('dry run finished (nothing was sent)');
 }
 
-/** Run once: installs the 1-minute trigger (and removes older copies of it). */
+/**
+ * Run ONCE after pasting the script. Sets START_AFTER to "now" (only if it is not set yet, so running setup()
+ * again never moves the cutoff forward and loses e-mails) and installs the 1-minute trigger.
+ * Old payment e-mails are therefore never forwarded.
+ */
+function setup() {
+  var props = PropertiesService.getScriptProperties();
+  if (!parseCutoff(props.getProperty('START_AFTER'))) {
+    props.setProperty('START_AFTER', String(Math.floor(Date.now() / 1000)));
+    console.log('START_AFTER set to now: ' + new Date().toString());
+  } else {
+    console.log('START_AFTER already set (' + new Date(parseCutoff(props.getProperty('START_AFTER')) * 1000) + '), kept.');
+  }
+  installTrigger();
+}
+
+/** Only if you really want to move the cutoff to "now" (e.g. after a long pause). Old e-mails stay ignored. */
+function resetCutoffToNow() {
+  PropertiesService.getScriptProperties().setProperty('START_AFTER', String(Math.floor(Date.now() / 1000)));
+  console.log('START_AFTER moved to now: ' + new Date().toString());
+}
+
+/** Installs the 1-minute trigger (and removes older copies of it). setup() calls this. */
 function installTrigger() {
   ScriptApp.getProjectTriggers().forEach(function (t) {
     if (t.getHandlerFunction() === 'run') ScriptApp.deleteTrigger(t);
@@ -172,5 +223,5 @@ function installTrigger() {
 // Lets Node load the pure functions for tests; Apps Script has no `module`, so this is skipped there.
 if (typeof module !== 'undefined') {
   module.exports = { checkTrust: checkTrust, htmlToText: htmlToText, buildText: buildText, parseHeaders: parseHeaders,
-    SEARCH_QUERY: SEARCH_QUERY };
+    parseCutoff: parseCutoff, buildQuery: buildQuery, isAfterCutoff: isAfterCutoff, SEARCH_QUERY_BASE: SEARCH_QUERY_BASE };
 }
