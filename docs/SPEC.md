@@ -1,0 +1,71 @@
+# SPEC: Paisa Pakka
+
+> Source of truth for every build step. Re-read at the start of each step.
+
+## Problem
+Pakistani shop helpers accept customer payment screenshots (JazzCash/Easypaisa) as proof; fake, edited, or reused screenshots cause losses. The receiving wallet is on the OWNER's phone, so the helper can't check.
+
+## Core idea
+Never judge whether an image "looks fake"; verify against the owner's REAL payment SMS records.
+
+## Roles
+- **OWNER**: sees everything, approves risky actions.
+- **HELPER**: uploads screenshots, sees verdicts only, never balances.
+- Simple PIN login for demo.
+
+## Features
+
+### 1. Payments Inbox
+Payment SMS arrive via:
+- `/sms/ingest` (iPhone Shortcut / Android forwarder, JSON `{"from","text"}`)
+- pasted text (one or many SMS)
+- ONE wallet-history screenshot (AI extracts all rows)
+
+Parse amount, txn_id, time, sender. Dedupe by txn_id. Ignore non-payment SMS. Mask names/numbers in API responses.
+
+### 2. Pakka Check
+Helper uploads customer screenshot -> AI extracts `{amount, txn_id, time, sender}` -> verdict:
+- **PAKKA**: txn found, unused, same amount; claim it with a DynamoDB conditional write so it can't be claimed twice.
+- **AMOUNT_MISMATCH**: txn found, amount differs.
+- **ALREADY_USED**: txn found but already claimed; show when.
+- **NOT_YET**: not found, screenshot recent; auto re-check for a few minutes.
+- **NOT_FOUND**: still not found; escalate to owner.
+
+Unreadable txn_id -> fallback match on amount + time window + sender = "PROBABLE, owner confirm"; never auto-approve weak matches. Never say "fraud".
+Verdict text in Urdu + English.
+
+### 3. Roles
+(See above.)
+
+### 4. Released without confirmation
+Helper can let customer go on NOT_YET/NOT_FOUND only by pressing a button + reason; logged under helper; owner alerted in-app.
+
+### 5. Daily reconciliation + audit log
+Per day / per helper: checks vs payments, releases never matched, payments with no check.
+`audit_log` is append-only (no update/delete code paths).
+
+### 6. Cheque Calendar
+Cheque photo -> AI extracts bank, number, payer, date, amount in figures AND words (flag mismatch) -> owner confirms fields -> statuses upcoming/due/deposited/cleared/bounced; reminders via EventBridge Scheduler; payer bounce count. Store account number last 4 digits only.
+
+### 7. Pakka vs Kacha dashboard
+Confirmed vs promised money + chase list. No AI.
+
+### 8. Approved reminders
+AI drafts polite Roman Urdu reminder (never threats/legal language) -> owner edits & approves -> opens WhatsApp click-to-chat link; owner presses send. Log it.
+
+## Stack
+- React (Vite), mobile-first, on Amplify Hosting
+- Python 3.12 Lambdas
+- API Gateway HTTP API
+- DynamoDB on-demand
+- S3
+- Bedrock Converse API, model from ONE env var `MODEL_ID` (default `apac.amazon.nova-lite-v1:0`)
+- EventBridge Scheduler
+- Infra in AWS CDK (Python)
+- Region `ap-southeast-2`, profile `haffi-dev`, free plan: ask before anything billable; never upgrade plan.
+
+## Data
+All demo data made-up and labelled SAMPLE, except the owner's own real transactions (masked).
+
+## Build order
+1 -> 2 -> 3+4 -> 5 -> 7 -> 8 -> 6. Feature freeze 4:00 AM.

@@ -1,0 +1,6 @@
+{
+  "app": "python app.py",
+  "context": {
+    "model_id": "apac.amazon.nova-lite-v1:0"
+  }
+}

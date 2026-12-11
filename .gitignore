@@ -1,1 +1,20 @@
 AWSome Theme.pdf
+
+# secrets / local config
+.env
+.env.*
+!.env.example
+.secrets/
+.claude/settings.local.json
+
+# python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# node / build
+node_modules/
+frontend/dist/
+infra/cdk.out/
+*.zip
