@@ -302,4 +302,4 @@ button.danger { border-color: var(--red); color: var(--red); }
 .error-line p { margin: 0; }
 /* Chromium's date input keeps :focus on the input while its inner day/month/year/picker parts have keyboard focus;
    :focus-visible does not always match there, so use :focus for this one control. */
-.day-picker input:focus { outline: 3px solid var(--blue); outline-offset: 2px; }
+.day-picker input:focus, .day-picker input:focus-within, .day-picker input:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }

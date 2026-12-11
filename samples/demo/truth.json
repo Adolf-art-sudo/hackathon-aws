@@ -1,0 +1,33 @@
+{
+  "a_genuine_pakka.jpg": {
+    "is_payment_screenshot": true,
+    "amount": 2500,
+    "txn_id": "840217396001",
+    "SAMPLE": "fictional DemoPay wallet, made-up data"
+  },
+  "c_edited_amount.jpg": {
+    "is_payment_screenshot": true,
+    "amount": 7500,
+    "txn_id": "840217395102",
+    "SAMPLE": "fictional DemoPay wallet, made-up data"
+  },
+  "d_not_yet.jpg": {
+    "is_payment_screenshot": true,
+    "amount": 1500,
+    "txn_id": "840217397002",
+    "SAMPLE": "fictional DemoPay wallet, made-up data"
+  },
+  "e_not_a_payment.jpg": {
+    "is_payment_screenshot": false,
+    "amount": null,
+    "txn_id": null,
+    "SAMPLE": "fictional DemoPay wallet, made-up data"
+  },
+  "b_same_again.jpg": {
+    "is_payment_screenshot": true,
+    "amount": 2500,
+    "txn_id": "840217396001",
+    "SAMPLE": "fictional DemoPay wallet, made-up data",
+    "note": "byte-identical copy of a_genuine_pakka.jpg"
+  }
+}
