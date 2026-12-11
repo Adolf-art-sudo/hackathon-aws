@@ -10,6 +10,14 @@ def mask_name(name: str | None) -> str | None:
     return " ".join(w[0] + "*" * max(len(w) - 1, 1) for w in name.split())
 
 
+def mask_handle(handle: str | None) -> str | None:
+    """'alikhan000' -> 'al********@nayapay' (the wallet domain is not secret, the person's handle is)."""
+    if not handle:
+        return None
+    user = handle.split("@")[0]
+    return user[:2] + "*" * max(len(user) - 2, 3) + "@nayapay"
+
+
 def mask_number(number: str | None) -> str | None:
     if not number:
         return None
@@ -31,6 +39,7 @@ def public_payment(item: dict) -> dict:
         "received_at": item["received_at"],
         "sender_name": mask_name(item.get("sender_name")),
         "sender_number": mask_number(item.get("sender_number")),
+        "sender_handle": mask_handle(item.get("sender_handle")),
         "wallet": item.get("wallet", "unknown"),
         "source": item.get("source"),
         "status": item.get("status", "unused"),

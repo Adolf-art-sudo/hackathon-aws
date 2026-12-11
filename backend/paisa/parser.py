@@ -32,6 +32,7 @@ class ParsedPayment:
     sender_number: str | None
     wallet: str  # see WALLETS
     status: str = "unused"  # "unused" (credited, claimable) | "incoming_pending" (announced, not credited)
+    sender_handle: str | None = None  # e.g. NayaPay "alikhan000@nayapay"; masked in API responses
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -110,6 +111,12 @@ PAYMENT_HINT = re.compile(r"(?:Rs\.?|PKR)\s*[\d,]+", re.IGNORECASE)
 RECEIVED_HINT = re.compile(r"\b(received|receive|credited|aa\s*gaye|mili|wusool)\b|موصول", re.IGNORECASE)
 
 
+def valid_txn_id(txn_id: str | None) -> bool:
+    """Alphanumeric, 6-32 chars, at least one digit. Rejects words such as SAMPLE or PAYMENT."""
+    t = txn_id or ""
+    return bool(re.fullmatch(r"[A-Za-z0-9]{6,32}", t) and re.search(r"\d", t))
+
+
 def to_rupees(amount: str) -> int:
     value = float(amount.replace(",", ""))
     return int(round(value))
@@ -174,6 +181,69 @@ def parse_known(text: str, arrived_at: str | None = None) -> list[ParsedPayment]
     return list(found.values())
 
 
+# ---- NayaPay "You got Rs. X from NAME" e-mail ---------------------------------------------------------
+# The forwarder sends: subject + "\n" + plain-text body + "\n" + HTML converted to text. SAMPLE (redacted):
+#   subject: "You got Rs. 1 from ALI KHAN 🎉"
+#   html-text: "Cha-Ching! ALI KHAN alikhan000@nayapay 08 Dec 2026, 03:35 PM Rs. 1 ... Amount Received Rs. 1 ...
+#               Transaction ID 0a00aa0aa0aaa0000aa00a00"
+_EMOJI = re.compile("[\U0001F000-\U0001FFFF\u2600-\u27BF\uFE0F\u200b-\u200f\u202a-\u202e\u2060\ufeff]")
+_MONEY = r"(?:Rs\.?|PKR)\s*(?P<amount>[\d,]+(?:\.\d{1,2})?)"
+EMAIL_SUBJECT = re.compile(rf"You\s+got\s+{_MONEY}(?:\s+from\s+(?P<name>[A-Za-z][A-Za-z .'\-]*?))?\s*$", re.IGNORECASE | re.MULTILINE)
+EMAIL_BODY_AMOUNT = re.compile(rf"Amount\s+Received\s+{_MONEY}", re.IGNORECASE)
+EMAIL_TXN = re.compile(r"Transaction\s*ID\s*[:\-]?\s*(?P<txn>[A-Za-z0-9]{6,32})", re.IGNORECASE)
+EMAIL_BARE_ID = re.compile(r"\b[0-9a-f]{24}\b", re.IGNORECASE)
+EMAIL_TIME = re.compile(r"\b\d{1,2}\s+[A-Za-z]{3,9}\s+\d{4},?\s+\d{1,2}:\d{2}\s*[AaPp][Mm]\b")
+EMAIL_HANDLE = re.compile(r"(?<![\w.])(?P<h>[A-Za-z0-9._\-]{2,40})@nayapay\b", re.IGNORECASE)
+# Footer / marketing text after the transaction details; dropped before anything is stored or sent to the AI.
+EMAIL_FOOTER = re.compile(r"\b(?:Need\s+help|Contact\s+us|Unsubscribe|Download\s+the|Follow\s+us|Privacy\s+Policy|"
+                          r"Terms\s+(?:&|and)\s+Conditions|Copyright)\b|©", re.IGNORECASE)
+
+
+def clean_email(text: str) -> str:
+    """Remove emoji/invisible characters, collapse whitespace per line, drop the footer after the details."""
+    text = _EMOJI.sub("", text or "").replace("\r\n", "\n")
+    text = "\n".join(" ".join(line.split()) for line in text.split("\n"))
+    text = re.sub(r"\n{2,}", "\n", text).strip()
+    m = EMAIL_TXN.search(text)
+    footer = EMAIL_FOOTER.search(text, m.end() if m else 0)
+    return (text[:footer.start()] if footer else text).strip()[:4000]
+
+
+def parse_email(text: str, arrived_at: str | None = None) -> list[tuple[ParsedPayment, str]] | None:
+    """NayaPay "payment received" e-mail -> [(payment, short stored text)].
+    None = not a NayaPay received e-mail (caller may try other parsers); [] = recognised but unreadable
+    (conflicting amounts, no valid Transaction ID): no payment is created."""
+    text = clean_email(text)
+    subject = EMAIL_SUBJECT.search(text)
+    body = EMAIL_BODY_AMOUNT.search(text)
+    if not subject and not body:
+        return None
+    amounts = {to_rupees(m["amount"]) for m in (subject, body) if m}
+    if len(amounts) != 1:
+        return []  # subject and body disagree: never guess
+    amount = to_rupees((body or subject)["amount"])
+    txn = EMAIL_TXN.search(text)
+    txn_id = txn["txn"] if txn and valid_txn_id(txn["txn"]) else None
+    if not txn_id:
+        bare = next((m.group(0) for m in EMAIL_BARE_ID.finditer(text) if valid_txn_id(m.group(0))), None)
+        txn_id = bare.lower() if bare else None
+    if not txn_id or amount <= 0:
+        return []
+    when = EMAIL_TIME.search(text)
+    received_at = (parse_any_time(when.group(0)) if when else None) or arrived_at \
+        or datetime.now(PKT).replace(microsecond=0).isoformat()
+    handle = EMAIL_HANDLE.search(text)
+    raw_name = " ".join((subject["name"] if subject and subject["name"] else "").split())
+    p = ParsedPayment(
+        txn_id=txn_id, amount=amount, received_at=received_at,
+        sender_name=raw_name.title() or None, sender_number=None, wallet="nayapay",
+        sender_handle=handle["h"].lower() if handle else None,
+    )
+    stored = f"NayaPay email: Rs. {amount} from {raw_name or '?'}" + (f" ({handle['h']}@nayapay)" if handle else "") \
+        + f" {when.group(0) if when else ''} ID {txn_id}"
+    return [(p, " ".join(stored.split()))]
+
+
 def looks_like_payment(text: str) -> bool:
     """Cheap gate before spending an AI call on an unknown format."""
     if NOT_RECEIVED.search(text):
@@ -225,7 +295,7 @@ def validate_ai_payment(raw: dict, source_text: str | None, arrived_at: str | No
         received_at = datetime.fromisoformat(when or "invalid")
     except (TypeError, ValueError):
         return None
-    if not re.fullmatch(r"[A-Za-z0-9]{6,24}", txn_id) or amount <= 0:
+    if not valid_txn_id(txn_id) or amount <= 0:
         return None
     if source_text is not None:
         compact = re.sub(r"[\s,]", "", source_text)

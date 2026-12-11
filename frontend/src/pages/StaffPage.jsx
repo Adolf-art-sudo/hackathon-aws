@@ -102,7 +102,7 @@ function CheckRow({ c, onDecided }) {
 }
 
 function PaymentRow({ p }) {
-  const meta = [p.sender_name, walletName(p.wallet), p.txn_ref].filter(Boolean).join(" · ");
+  const meta = [p.sender_name, p.sender_handle, walletName(p.wallet), p.txn_ref].filter(Boolean).join(" · ");
   return (
     <li className="ledger-row">
       <Margin iso={p.received_at} />

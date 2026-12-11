@@ -66,7 +66,16 @@ def ingest_sms_text(store, text: str, source: str, actor: str, ai_parse: Callabl
     result = _new_result()
     arrived_at = now_iso()
     to_save: list[tuple[ParsedPayment, str | None]] = []
-    for chunk in parser.split_messages(text):
+    is_email = source == "email"  # one e-mail per request: never split on blank lines
+    for chunk in ([parser.clean_email(text)] if is_email else parser.split_messages(text)):
+        if is_email:
+            parsed = parser.parse_email(chunk, arrived_at)
+            if parsed is not None:
+                if not parsed:  # recognised NayaPay e-mail, but amounts conflict or no valid Transaction ID
+                    result["unreadable"] += 1
+                    store.append_audit("SMS_UNREADABLE", actor, {"source": source, "chars": len(chunk)})
+                to_save.extend(parsed)
+                continue
         known = parser.parse_known(chunk, arrived_at)
         if known:
             to_save.extend((p, chunk) for p in known)
@@ -126,11 +135,13 @@ def _summary(result: dict) -> dict:
 
 
 def feed_health(store, now: datetime) -> dict:
-    last_sms = store.last_event_time("SMS_INGEST")
+    last_email = store.last_event_time("EMAIL_INGEST")
+    last_sms = max(filter(None, [store.last_event_time("SMS_INGEST"), last_email]), default=None)  # SMS or e-mail
     last_payment = store.last_event_time("PAYMENT_ADDED")
     if not last_sms:
         status = "never"
     else:
         hours = (now - datetime.fromisoformat(last_sms)).total_seconds() / 3600
         status = "live" if hours < LIVE_HOURS else "quiet" if hours < STALE_HOURS else "stale"
-    return {"status": status, "last_sms_at": last_sms, "last_payment_at": last_payment}
+    return {"status": status, "last_sms_at": last_sms, "last_email_at": last_email,
+            "last_payment_at": last_payment}

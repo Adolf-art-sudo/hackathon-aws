@@ -14,9 +14,9 @@ EASY = ("Rs. 1,500.00 received from SANA KHAN (03451234567) in your Easypaisa ac
 
 SAMPLE_FORMATS = [
     (JAZZ, dict(txn_id="012345678901", amount=2500, received_at="2026-12-11T14:32:00+05:00",
-                sender_name="Ali Raza", sender_number="03001234567", wallet="jazzcash", status="unused")),
+                sender_name="Ali Raza", sender_number="03001234567", wallet="jazzcash", status="unused", sender_handle=None)),
     (EASY, dict(txn_id="31234567890", amount=1500, received_at="2026-12-11T14:35:00+05:00",
-                sender_name="Sana Khan", sender_number="03451234567", wallet="easypaisa", status="unused")),
+                sender_name="Sana Khan", sender_number="03451234567", wallet="easypaisa", status="unused", sender_handle=None)),
 ]
 @pytest.mark.parametrize("sms,expected", SAMPLE_FORMATS)
 def test_known_formats(sms, expected):
@@ -132,7 +132,7 @@ def test_real_outgoing_raast_is_ignored(sms):
 def test_real_pending_is_incoming_pending_not_received():
     [p] = parser.parse_known(REAL_PENDING, ARRIVED)
     assert p.to_dict() == dict(txn_id="708500000003", amount=20000, received_at=ARRIVED, sender_name="Khan Traders",
-                               sender_number="03001234567", wallet="nayapay", status="incoming_pending")
+                               sender_number="03001234567", wallet="nayapay", status="incoming_pending", sender_handle=None)
 
 
 def test_real_formats_pasted_together():

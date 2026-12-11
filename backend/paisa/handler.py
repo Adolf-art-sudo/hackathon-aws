@@ -76,8 +76,10 @@ def sms_ingest(event: dict) -> dict:
     if not text.strip():
         return reply(400, {"error": "text required"})
     s = store()
-    s.append_audit("SMS_INGEST", "forwarder", {"from": str(data.get("from") or "")[:40]})
-    result = service.ingest_sms_text(s, text, "forwarder", "forwarder", ai.parse_sms)
+    source = "email" if data.get("source") == "email" else "forwarder"  # whitelist: anything else = SMS forwarder
+    s.append_audit("EMAIL_INGEST" if source == "email" else "SMS_INGEST", "forwarder",
+                   {"from": str(data.get("from") or "")[:40], "source": source})
+    result = service.ingest_sms_text(s, text, source, "forwarder", ai.parse_sms)
     _after_new_payments(result)
     return reply(200, result)
 

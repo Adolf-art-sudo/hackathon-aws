@@ -69,7 +69,7 @@ function ConfirmKacha({ id, onDone }) {
 
 function LedgerRow({ p, onChange }) {
   const { time, date } = marginTime(p.received_at);
-  const meta = [p.sender_name, p.sender_number, walletName(p.wallet), p.txn_ref].filter(Boolean).join(" · ");
+  const meta = [p.sender_name, p.sender_number || p.sender_handle, walletName(p.wallet), p.txn_ref].filter(Boolean).join(" · ");
   const kacha = p.status === "incoming_pending";
   return (
     <li className="ledger-row">
