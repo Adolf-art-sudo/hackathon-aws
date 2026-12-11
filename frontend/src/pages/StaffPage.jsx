@@ -310,8 +310,13 @@ function SampleReset() {
     setBusy(true);
     setFailed(false);
     try {
-      const r = await api.resetSample();
-      setDone(Object.values(r.deleted).reduce((a, b) => a + b, 0));
+      let n = 0;
+      for (let i = 0; i < 50; i++) { // each call clears a batch within the server's time budget; repeat until done
+        const r = await api.resetSample();
+        n += Object.values(r.deleted).reduce((a, b) => a + b, 0);
+        if (!r.remaining) break;
+      }
+      setDone(n);
       setAsking(false);
       await load();
     } catch {

@@ -125,11 +125,14 @@ class Store:
         """Conditional on the verdict still being `prev` (raises ConditionalCheckFailedException otherwise)."""
         expr = "SET verdict = :v, matched_txn_id = :m, detail = :d, updated_at = :u"
         values = {":v": verdict, ":m": matched_txn_id, ":d": detail, ":u": updated_at, ":prev": prev}
+        names = {}
         if sample:
-            expr += ", sample = :t"
+            expr += ", #smp = :t"  # "sample" is a DynamoDB reserved word
             values[":t"] = True
+            names["#smp"] = "sample"
         self.checks.update_item(Key={"check_id": check_id}, UpdateExpression=expr,
-                                ConditionExpression="verdict = :prev", ExpressionAttributeValues=values)
+                                ConditionExpression="verdict = :prev", ExpressionAttributeValues=values,
+                                **({"ExpressionAttributeNames": names} if names else {}))
 
     def release_check(self, check_id: str, reason: str, released_by: str, at: str, helper_id: str | None,
                       customer_phone: str | None = None) -> bool:
@@ -224,8 +227,11 @@ class Store:
     def delete_sample(self, kind: str, key: str) -> bool:
         """Delete one item, only if it is still marked SAMPLE."""
         try:
+            # "sample" is a DynamoDB reserved word: it must go through an expression attribute name.
             getattr(self, kind).delete_item(Key={self.SAMPLE_TABLES[kind]: key},
-                                            ConditionExpression="sample = :t", ExpressionAttributeValues={":t": True})
+                                            ConditionExpression="#smp = :t",
+                                            ExpressionAttributeNames={"#smp": "sample"},
+                                            ExpressionAttributeValues={":t": True})
             return True
         except ClientError as e:
             if e.response["Error"]["Code"] == "ConditionalCheckFailedException":

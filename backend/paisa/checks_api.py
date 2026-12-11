@@ -7,6 +7,7 @@ import os
 import re
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 
 import boto3
@@ -54,6 +55,13 @@ def can_see(session: dict, item: dict) -> bool:
 
 def is_demo_wallet(wallet) -> bool:
     return "demopay" in re.sub(r"[^a-z]", "", str(wallet or "").lower())
+
+
+def _sample_user(store, user_id) -> bool:
+    """Checks made by the SAMPLE helpers (Bilal, Usman) are demo data, whatever the screenshot shows
+    (e.g. a promo screen with no wallet name), so the owner's Reset clears them."""
+    u = store.get_user(user_id)
+    return bool(u and u.get("sample_user"))
 
 
 def _sample_payment(store, txn_id) -> bool:
@@ -171,7 +179,7 @@ def create_check(event, reply, read_json, store, session) -> dict:
     helper_id = session["sub"]
     result: Result = checks.match(store, ex, check_id, created_at, checks.now_pkt())
     sample = is_demo_wallet(ex.wallet) or is_demo_wallet((raw or {}).get("wallet")) or \
-        _sample_payment(store, result.matched_txn_id)
+        _sample_payment(store, result.matched_txn_id) or _sample_user(store, helper_id)
 
     item = {
         "check_id": check_id,
@@ -396,21 +404,54 @@ def sample_summary(event, reply, store, session) -> dict:
     return reply(200, {k: len(store.list_sample(k)) for k in store.SAMPLE_TABLES})
 
 
-def reset_sample(event, reply, read_json, store, session) -> dict:
+RESET_BUDGET_SECONDS = 20  # stay well under API Gateway's 30 s; the caller repeats while "remaining" is true
+RESET_BATCH = 100
+RESET_THREADS = 16
+
+
+def reset_sample(event, reply, read_json, store, session, budget: float = RESET_BUDGET_SECONDS) -> dict:
     """Owner-only: delete items marked sample=true (payments, checks + their screenshots, alerts).
-    Never touches real data (delete is conditional on sample=true) and never touches audit_log."""
+    Never touches real data (each delete is conditional on sample=true) and never touches audit_log.
+    Deletes in parallel batches within a time budget; if there is more to do the answer has "remaining": true and
+    the caller simply calls again (each call makes progress, so any amount of sample data can be cleared)."""
     if read_json(event).get("confirm") != "RESET":
         return reply(400, {"error": 'send {"confirm": "RESET"}'})
+    deadline = time.monotonic() + budget
     deleted = {k: 0 for k in store.SAMPLE_TABLES}
-    screenshots = []
-    for kind, key in store.SAMPLE_TABLES.items():
-        for item in store.list_sample(kind):
-            if store.delete_sample(kind, item[key]):
-                deleted[kind] += 1
-                if kind == "checks" and item.get("screenshot_s3_key"):
-                    screenshots.append(item["screenshot_s3_key"])
+    screenshots, failed, remaining, batches = [], 0, False, 0
+
+    def delete_one(kind, key):
+        try:
+            return store.delete_sample(kind, key)
+        except Exception:  # one bad item must not fail the whole reset
+            log.exception("could not delete sample %s %s", kind, key)
+            return None
+
+    with ThreadPoolExecutor(RESET_THREADS) as pool:
+        for kind, key in store.SAMPLE_TABLES.items():
+            items = store.list_sample(kind)
+            if items and batches and time.monotonic() > deadline:  # one batch per call at least: always progress
+                remaining = True
+                break
+            for i in range(0, len(items), RESET_BATCH):
+                if batches and time.monotonic() > deadline:
+                    remaining = True
+                    break
+                batches += 1
+                batch = items[i:i + RESET_BATCH]
+                for item, ok in zip(batch, pool.map(lambda it: delete_one(kind, it[key]), batch)):
+                    if ok is None:
+                        failed += 1
+                    elif ok:
+                        deleted[kind] += 1
+                        if kind == "checks" and item.get("screenshot_s3_key"):
+                            screenshots.append(item["screenshot_s3_key"])
     for i in range(0, len(screenshots), 1000):
-        s3().delete_objects(Bucket=bucket(), Delete={"Objects": [{"Key": k} for k in screenshots[i:i + 1000]],
-                                                     "Quiet": True})
-    store.append_audit("SAMPLE_RESET", session["sub"], {**deleted, "screenshots": len(screenshots)})
-    return reply(200, {"deleted": deleted, "screenshots": len(screenshots)})
+        try:
+            s3().delete_objects(Bucket=bucket(), Delete={"Objects": [{"Key": k} for k in screenshots[i:i + 1000]],
+                                                         "Quiet": True})
+        except ClientError:  # the rows are already gone; an orphaned test screenshot is harmless
+            log.exception("could not delete some sample screenshots")
+    if sum(deleted.values()):
+        store.append_audit("SAMPLE_RESET", session["sub"], {**deleted, "screenshots": len(screenshots)})
+    return reply(200, {"deleted": deleted, "screenshots": len(screenshots), "remaining": remaining, "failed": failed})

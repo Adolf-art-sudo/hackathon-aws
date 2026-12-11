@@ -129,10 +129,21 @@ def main():
         make_demo_images.render()
         return
     owner = lt.login("owner")
-    r = requests.post(f"{lt.API}/admin/sample-data/reset", json={"confirm": "RESET"},
-                      headers={"authorization": f"Bearer {owner['token']}"}, timeout=120)
-    r.raise_for_status()
-    print("deleted (sample=true only):", r.json())
+    total = {"payments": 0, "checks": 0, "alerts": 0}
+    for _ in range(100):  # each call clears a batch within the server's time budget; repeat until nothing remains
+        r = requests.post(f"{lt.API}/admin/sample-data/reset", json={"confirm": "RESET"},
+                          headers={"authorization": f"Bearer {owner['token']}"}, timeout=120)
+        r.raise_for_status()
+        body = r.json()
+        for k, v in body["deleted"].items():
+            total[k] += v
+        if body.get("failed"):
+            sys.exit(f"reset: {body['failed']} items could not be deleted; see the Lambda logs")
+        if not body.get("remaining"):
+            break
+    else:
+        sys.exit("reset did not finish after 100 calls")
+    print("deleted (sample=true only):", total)
     n = seed(store, checks.now_pkt())
     print("seeded:", n)
     import make_demo_images

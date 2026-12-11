@@ -314,3 +314,67 @@ def test_new_data_is_marked_sample_by_rule():
     assert service.is_sample("history_screenshot", None, "DemoPay")
     assert not service.is_sample("forwarder", "Rs 500 received from a sample shop")  # lower-case word: real
     assert checks_api.is_demo_wallet("Demo Pay") and not checks_api.is_demo_wallet("NayaPay")
+
+
+# ---- SAMPLE reset: reliability (a live 500 was caused by DynamoDB's reserved word "sample") -------------------
+def test_reset_is_batched_and_resumable(s):
+    for i in range(250):
+        s.payments[f"SAMP{i:07d}"] = {**make_payment(txn_id=f"SAMP{i:07d}"), "sample": True}
+    s.payments["REAL0001234"] = make_payment(txn_id="REAL0001234")
+    reply = lambda code, body: (code, body)  # noqa: E731
+    calls, total = 0, 0
+    while True:
+        calls += 1
+        code, body = checks_api.reset_sample({}, reply, lambda e: {"confirm": "RESET"}, s, {"sub": "owner"}, budget=0)
+        assert code == 200 and body["failed"] == 0
+        assert body["deleted"]["payments"] in (100, 50)  # budget 0 still finishes one batch: every call makes progress
+        total += body["deleted"]["payments"]
+        if not body["remaining"]:
+            break
+        assert calls < 10
+    assert total == 250 and calls == 3 and set(s.payments) == {"REAL0001234"}
+
+
+def test_reset_survives_one_bad_item(s, monkeypatch):
+    s.payments["SAMP1"] = {**make_payment(txn_id="SAMP1"), "sample": True}
+    s.payments["SAMP2"] = {**make_payment(txn_id="SAMP2"), "sample": True}
+    real_delete = s.delete_sample
+
+    def flaky(kind, key):
+        if key == "SAMP1":
+            raise RuntimeError("boom")
+        return real_delete(kind, key)
+    monkeypatch.setattr(s, "delete_sample", flaky)
+    code, body = checks_api.reset_sample({}, lambda c, b: (c, b), lambda e: {"confirm": "RESET"}, s, {"sub": "owner"})
+    assert code == 200 and body["failed"] == 1 and body["deleted"]["payments"] == 1 and set(s.payments) == {"SAMP1"}
+
+
+def test_conditional_delete_does_not_use_the_reserved_word_sample():
+    """DynamoDB rejects a bare `sample` in an expression ("reserved keyword"). Check the request that is sent."""
+    import boto3
+    from botocore.stub import Stubber
+    from paisa.store import Store
+    ddb = boto3.resource("dynamodb", region_name="ap-southeast-2", aws_access_key_id="x", aws_secret_access_key="x")
+    stub = Stubber(ddb.meta.client)
+    stub.add_response("delete_item", {}, {
+        "TableName": "pay", "Key": {"txn_id": "T1"}, "ConditionExpression": "#smp = :t",
+        "ExpressionAttributeNames": {"#smp": "sample"}, "ExpressionAttributeValues": {":t": True}})
+    stub.add_response("update_item", {}, {
+        "TableName": "chk", "Key": {"check_id": "C1"},
+        "UpdateExpression": "SET verdict = :v, matched_txn_id = :m, detail = :d, updated_at = :u, #smp = :t",
+        "ConditionExpression": "verdict = :prev", "ExpressionAttributeNames": {"#smp": "sample"},
+        "ExpressionAttributeValues": {":v": "PAKKA", ":m": "T1", ":d": {}, ":u": "u",
+                                      ":prev": "NOT_YET", ":t": True}})
+    with stub:
+        st = Store("pay", "aud", "chk", ddb=ddb)
+        assert st.delete_sample("payments", "T1") is True
+        st.update_check_verdict("C1", "PAKKA", "T1", {}, "u", sample=True)
+        stub.assert_no_pending_responses()
+
+
+def test_checks_by_sample_helpers_are_sample(s):
+    s.users["bilal"] = {"user_id": "bilal", "name": "Bilal", "role": "helper", "sample_user": True}
+    s.users["real1"] = {"user_id": "real1", "name": "Real", "role": "helper", "sample_user": False}
+    assert checks_api._sample_user(s, "bilal") is True
+    assert checks_api._sample_user(s, "real1") is False
+    assert checks_api._sample_user(s, "nobody") is False
