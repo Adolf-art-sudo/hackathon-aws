@@ -18,7 +18,7 @@ from datetime import datetime, timezone
 
 import boto3
 
-from . import ai, auth, checks_api, owner_api, service
+from . import ai, auth, checks_api, owner_api, reminders_api, service
 from .masking import public_payment
 from .parser import PKT
 from .store import Store
@@ -176,6 +176,7 @@ ROUTES = {
     ("POST", "/alerts/seen"): (OWNER, lambda e, s: checks_api.mark_alerts_seen(e, reply, read_json, S(), s)),
     ("GET", "/admin/sample-data"): (OWNER, lambda e, s: checks_api.sample_summary(e, reply, S(), s)),
     ("POST", "/admin/sample-data/reset"): (OWNER, lambda e, s: checks_api.reset_sample(e, reply, read_json, S(), s)),
+    ("POST", "/reminders/draft"): (OWNER, lambda e, s: reminders_api.draft(e, reply, read_json, S(), s)),
     ("GET", "/dashboard"): (OWNER, lambda e, s: owner_api.dashboard(e, reply, S(), s)),
     ("GET", "/reconciliation"): (OWNER, lambda e, s: owner_api.reconciliation(e, reply, S(), s)),
     ("GET", "/audit"): (OWNER, lambda e, s: owner_api.audit_timeline(e, reply, S(), s)),
@@ -183,6 +184,10 @@ ROUTES = {
 }
 # Parameterised routes: (method, regex) -> (access, fn(event, session, id))
 PATTERNS = [
+    ("POST", re.compile(r"^/reminders/([^/]+)/approve$"), OWNER,
+     lambda e, s, i: reminders_api.approve(e, reply, read_json, S(), i, s)),
+    ("POST", re.compile(r"^/reminders/([^/]+)/opened$"), OWNER,
+     lambda e, s, i: reminders_api.opened(e, reply, read_json, S(), i, s)),
     ("GET", re.compile(r"^/checks/([^/]+)$"), HELPER,
      lambda e, s, i: checks_api.get_check(e, reply, S(), i, s)),
     ("POST", re.compile(r"^/checks/([^/]+)/release$"), HELPER,

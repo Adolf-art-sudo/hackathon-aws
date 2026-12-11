@@ -138,13 +138,15 @@ class FakeStore:
             if sample:
                 c["sample"] = True
 
-    def release_check(self, check_id, reason, released_by, at, helper_id):
+    def release_check(self, check_id, reason, released_by, at, helper_id, customer_phone=None):
         with self._lock:
             c = self.checks.get(check_id)
             if (not c or c.get("released") or c["verdict"] not in ("NOT_YET", "NOT_FOUND", "PROBABLE")
                     or (helper_id is not None and c.get("helper_id") != helper_id)):
                 return False
             c.update(released=True, release_reason=reason, released_by=released_by, released_at=at)
+            if customer_phone:
+                c["customer_phone"] = customer_phone
             return True
 
     def confirm_pending_payment(self, txn_id, by, at):
@@ -179,6 +181,31 @@ class FakeStore:
         self.users[user_id].update(failed=0, locked_until=until)
 
     # alerts
+    # reminders
+    def put_reminder(self, item):
+        self.reminders = getattr(self, "reminders", {})
+        self.reminders[(item["item_id"], item["reminder_id"])] = dict(item)
+
+    def get_reminder(self, item_id, reminder_id):
+        r = getattr(self, "reminders", {}).get((item_id, reminder_id))
+        return dict(r) if r else None
+
+    def list_reminders(self, item_id):
+        return [dict(v) for (i, rid), v in getattr(self, "reminders", {}).items()
+                if i == item_id and not rid.startswith("day#")]
+
+    def approve_reminder(self, item_id, reminder_id, day, text, edited, at, by):
+        with self._lock:  # stands in for the DynamoDB transaction (day lock + draft -> approved)
+            store = self.__dict__.setdefault("reminders", {})
+            if (item_id, f"day#{day}") in store:
+                return "already_today"
+            r = store.get((item_id, reminder_id))
+            if not r or r["status"] != "draft":
+                return "not_draft"
+            store[(item_id, f"day#{day}")] = {"item_id": item_id, "reminder_id": f"day#{day}", "locked_by": reminder_id}
+            r.update(status="approved", final_text=text, edited=edited, approved_at=at, approved_by=by)
+            return "ok"
+
     def put_alert(self, item):
         if item["alert_id"] in self.alerts:
             from botocore.exceptions import ClientError

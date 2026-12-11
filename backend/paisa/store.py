@@ -33,6 +33,7 @@ class Store:
         self.alerts = ddb.Table(os.environ.get("ALERTS_TABLE", "unset"))
         self.chain = ddb.Table(os.environ.get("AUDIT_CHAIN_TABLE", "unset"))
         self.recon = ddb.Table(os.environ.get("RECON_TABLE", "unset"))
+        self.reminders = ddb.Table(os.environ.get("REMINDERS_TABLE", "unset"))
 
     @staticmethod
     def _scan(table, **kwargs) -> list[dict]:
@@ -130,7 +131,8 @@ class Store:
         self.checks.update_item(Key={"check_id": check_id}, UpdateExpression=expr,
                                 ConditionExpression="verdict = :prev", ExpressionAttributeValues=values)
 
-    def release_check(self, check_id: str, reason: str, released_by: str, at: str, helper_id: str | None) -> bool:
+    def release_check(self, check_id: str, reason: str, released_by: str, at: str, helper_id: str | None,
+                      customer_phone: str | None = None) -> bool:
         """One-way: released false -> true, only for waiting verdicts (and only the helper's own check)."""
         cond = "released = :f AND verdict IN (:a, :b, :c)"
         values = {":t": True, ":f": False, ":a": "NOT_YET", ":b": "NOT_FOUND", ":c": "PROBABLE",
@@ -139,9 +141,12 @@ class Store:
             cond += " AND helper_id = :h"
             values[":h"] = helper_id
         try:
+            if customer_phone:
+                values[":ph"] = customer_phone
             self.checks.update_item(
                 Key={"check_id": check_id},
-                UpdateExpression="SET released = :t, release_reason = :r, released_by = :by, released_at = :at",
+                UpdateExpression="SET released = :t, release_reason = :r, released_by = :by, released_at = :at"
+                                 + (", customer_phone = :ph" if customer_phone else ""),
                 ConditionExpression=cond, ExpressionAttributeValues=values)
             return True
         except ClientError as e:
@@ -247,6 +252,45 @@ class Store:
 
     def checks_with_verdict(self, verdict: str) -> list[dict]:
         return self._scan(self.checks, FilterExpression=Attr("verdict").eq(verdict))
+
+    # ---- reminders (pk item_id, sk reminder_id; one "day#<date>" lock item per item per day) ------------
+    def put_reminder(self, item: dict) -> None:
+        self.reminders.put_item(Item=item, ConditionExpression="attribute_not_exists(reminder_id)")
+
+    def get_reminder(self, item_id: str, reminder_id: str) -> dict | None:
+        return self.reminders.get_item(Key={"item_id": item_id, "reminder_id": reminder_id},
+                                       ConsistentRead=True).get("Item")
+
+    def list_reminders(self, item_id: str) -> list[dict]:
+        """Drafts and approved reminders of one item (the day locks are internal and filtered out)."""
+        resp = self.reminders.query(KeyConditionExpression=Key("item_id").eq(item_id), ConsistentRead=True)
+        return [i for i in resp["Items"] if not i["reminder_id"].startswith("day#")]
+
+    def approve_reminder(self, item_id: str, reminder_id: str, day: str, text: str, edited: bool, at: str,
+                         by: str) -> str:
+        """Atomically: take the item's once-a-day lock AND turn the draft into 'approved'.
+        -> 'ok' | 'already_today' | 'not_draft'."""
+        client = self.reminders.meta.client  # resource client: plain Python values, serialised for us
+        try:
+            client.transact_write_items(TransactItems=[
+                {"Put": {"TableName": self.reminders.name,
+                         "Item": {"item_id": item_id, "reminder_id": f"day#{day}", "locked_by": reminder_id, "at": at},
+                         "ConditionExpression": "attribute_not_exists(reminder_id)"}},
+                {"Update": {"TableName": self.reminders.name,
+                            "Key": {"item_id": item_id, "reminder_id": reminder_id},
+                            "UpdateExpression": "SET #s = :ap, final_text = :t, edited = :e, approved_at = :at, "
+                                                "approved_by = :by",
+                            "ConditionExpression": "#s = :dr",
+                            "ExpressionAttributeNames": {"#s": "status"},
+                            "ExpressionAttributeValues": {":ap": "approved", ":dr": "draft", ":t": text,
+                                                          ":e": edited, ":at": at, ":by": by}}},
+            ])
+            return "ok"
+        except ClientError as e:
+            if e.response["Error"]["Code"] != "TransactionCanceledException":
+                raise
+            reasons = [r.get("Code") for r in e.response.get("CancellationReasons", [])]
+            return "already_today" if reasons and reasons[0] == "ConditionalCheckFailed" else "not_draft"
 
     # ---- reconciliation snapshots ------------------------------------------
     def put_recon_snapshot(self, item: dict) -> None:

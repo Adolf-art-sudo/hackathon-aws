@@ -7,7 +7,7 @@ from datetime import timedelta
 
 from botocore.exceptions import ClientError
 
-from . import audit_chain, businessday, checks, recon
+from . import audit_chain, businessday, checks, recon, reminders
 
 log = logging.getLogger(__name__)
 
@@ -37,6 +37,10 @@ def dashboard(event, reply, store, session, now=None) -> dict:
     everything comes from recon.compute() (the same numbers GET /reconciliation shows for today)."""
     now = now or checks.now_pkt()
     report = recon.compute(store, businessday.business_date(now), now, lookback_days=OLDER_LOOKBACK_DAYS)
+    today = report["date"]
+    for item in report["kacha_items"] + report["older_unpaid"]:
+        if item["kind"] == "released_unpaid":  # reminder state + history on the chase line (Feature 8)
+            item["reminder"] = reminders.public_history(store.list_reminders(item["ref"]["check_id"]), today)
     return reply(200, {
         "date": report["date"],
         "generated_at": report["generated_at"],

@@ -13,7 +13,7 @@ import boto3
 from botocore.config import Config
 from botocore.exceptions import ClientError
 
-from . import ai, businessday, checks
+from . import ai, businessday, checks, phone as phones
 from .checks import Extracted, Result
 from .parser import PKT
 
@@ -89,6 +89,7 @@ def public_check(item: dict, now: datetime, owner: bool = False) -> dict:
         "released": bool(item.get("released")),
         "released_at": item.get("released_at"),
         "release_reason": item.get("release_reason"),
+        "customer_phone": phones.mask(item.get("customer_phone")),  # never the full number
         "server_now": now.isoformat(timespec="seconds"),
     }
     if owner:
@@ -257,8 +258,13 @@ def release_check(event, reply, read_json, store, check_id: str, session) -> dic
     if item["verdict"] not in checks.WAITING:
         return reply(409, {"error": "check is not waiting", "check": public_check(item, now, is_owner(session))})
     reason = {"code": code, "text": text if code == "other" else None}
+    raw_phone = str(data.get("customer_phone") or "").strip()
+    customer_phone = phones.normalise(raw_phone) if raw_phone else None
+    if raw_phone and not customer_phone:
+        return reply(400, {"error": "bad_phone"})  # optional, but when given it must be a Pakistani mobile
     at = now.isoformat(timespec="seconds")
-    if not store.release_check(check_id, reason, session["sub"], at, None if is_owner(session) else session["sub"]):
+    if not store.release_check(check_id, reason, session["sub"], at, None if is_owner(session) else session["sub"],
+                               customer_phone):
         return reply(409, {"error": "already released"})
     amount = (item.get("extracted") or {}).get("amount")
     store.put_alert({
@@ -274,8 +280,10 @@ def release_check(event, reply, read_json, store, check_id: str, session) -> dic
         "sample": bool(item.get("sample")),
     })
     store.append_audit("CHECK_RELEASED", session["sub"], {
-        "check_id": check_id, "verdict": item["verdict"], "amount": amount, "reason": reason})
-    item = {**item, "released": True, "release_reason": reason, "released_at": at, "released_by": session["sub"]}
+        "check_id": check_id, "verdict": item["verdict"], "amount": amount, "reason": reason,
+        "customer_phone": phones.mask(customer_phone)})  # masked even in the audit log
+    item = {**item, "released": True, "release_reason": reason, "released_at": at, "released_by": session["sub"],
+            **({"customer_phone": customer_phone} if customer_phone else {})}
     return reply(200, public_check(item, now, is_owner(session)))
 
 

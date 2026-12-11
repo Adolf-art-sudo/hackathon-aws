@@ -79,3 +79,14 @@ export async function shrinkImage(file, maxSide = 1600, quality = 0.85) {
     URL.revokeObjectURL(url);
   }
 }
+
+/** Pakistani mobile -> "923001234567", or null. Mirrors backend/paisa/phone.py (server re-validates). */
+export function normalisePkMobile(text) {
+  let d = String(text || "").replace(/[\s\-().]/g, "");
+  if (d.startsWith("+")) d = d.slice(1);
+  if (!/^[0-9]+$/.test(d)) return null;
+  if (d.startsWith("0092")) d = d.slice(4);
+  else if (d.startsWith("92")) d = d.slice(2);
+  else if (d.startsWith("0")) d = d.slice(1);
+  return /^3[0-4][0-9]{8}$/.test(d) ? `92${d}` : null;
+}

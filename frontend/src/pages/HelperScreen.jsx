@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api.js";
 import { LangToggle, storedLang } from "../components/LangToggle.jsx";
 import { MiniStamp, Stamp } from "../components/Stamp.jsx";
-import { dateTime, marginTime, rs, shrinkToBlob } from "../format.js";
+import { dateTime, marginTime, normalisePkMobile, rs, shrinkToBlob } from "../format.js";
 import { LangContext, T, ts, useLang } from "../i18n.jsx";
 import { logout } from "../session.js";
 import { feedback, unlockAudio, VERDICTS } from "../verdicts.js";
@@ -82,10 +82,18 @@ function ReleasePanel({ check, onReleased }) {
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState(null);
   const [text, setText] = useState("");
+  const [phone, setPhone] = useState("");
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
 
-  if (check.released) return <T k="releasedLine" as="p" className="verdict-line released-line" role="status" />;
+  if (check.released) {
+    return (
+      <>
+        <T k="releasedLine" as="p" className="verdict-line released-line" role="status" />
+        {check.customer_phone && <T k="remindTo" as="p" className="meta" vars={{ p: check.customer_phone }} />}
+      </>
+    );
+  }
   if (!WAITING.has(check.verdict)) return null;
   if (!open) {
     return (
@@ -94,14 +102,15 @@ function ReleasePanel({ check, onReleased }) {
       </button>
     );
   }
-  const ready = reason && (reason !== "other" || text.trim());
+  const phoneBad = phone.trim() !== "" && !normalisePkMobile(phone);
+  const ready = reason && (reason !== "other" || text.trim()) && !phoneBad;
   async function send(e) {
     e.preventDefault();
     if (!ready || busy) return;
     setBusy(true);
     setFailed(false);
     try {
-      onReleased(await api.release(check.check_id, reason, reason === "other" ? text.trim() : undefined));
+      onReleased(await api.release(check.check_id, reason, reason === "other" ? text.trim() : undefined, phone.trim()));
     } catch (err) {
       if (err.status === 409 && err.body?.check) onReleased(err.body.check);
       else setFailed(true);
@@ -126,6 +135,11 @@ function ReleasePanel({ check, onReleased }) {
             onChange={(e) => setText(e.target.value)} placeholder={ts("reasonOtherLabel", lang)} />
         </>
       )}
+      <T k="phoneLabel" as="label" htmlFor="cust-phone" />
+      <input id="cust-phone" type="tel" inputMode="tel" autoComplete="off" maxLength={20} dir="ltr"
+        className="phone-input num" placeholder="03XX XXXXXXX" value={phone} aria-invalid={phoneBad}
+        onChange={(e) => setPhone(e.target.value)} />
+      {phoneBad && <T k="phoneBad" as="p" className="stop" role="alert" />}
       <T k="releaseNote" as="p" className="note" />
       {failed && <T k="error" as="p" className="stop" role="alert" />}
       <div className="sheet-actions">

@@ -160,3 +160,35 @@ def extract_receipt(image: bytes, image_format: str, year: int, model_id: str | 
         max_tokens=500,
         model_id=model_id,
     )
+
+
+DRAFT_MODEL_ID = os.environ.get("DRAFT_MODEL_ID") or MODEL_ID  # reminder drafts; defaults to the main model
+_LANG_NAMES = {"roman": "Roman Urdu (Urdu written in English letters, natural spoken Pakistani style)",
+               "urdu": "Urdu in Urdu script", "english": "simple, polite English"}
+
+
+def draft_reminder(lang: str, tone: str, shop: str, amount: int, when: str, rejected: list[str]) -> str:
+    """Short WhatsApp payment reminder from facts only. The caller validates the result in code."""
+    style = ("warm and gentle" if tone == "polite"
+             else "clear and direct, but always respectful (never harsh)")
+    prompt = (
+        f"Write ONE short WhatsApp message (at most 280 characters) from a shop to a customer who has not yet "
+        f"paid. Language: {_LANG_NAMES.get(lang, _LANG_NAMES['roman'])}. Tone: {style}.\n"
+        f"Use ONLY these facts: shop name: {shop}; amount: Rs {amount:,}; date/time: {when}.\n"
+        f"Write the amount exactly as Rs {amount:,} using English digits. Do not use any other number, name, link, "
+        f"deadline or consequence. Never threaten, shame or accuse; do not mention police, court, legal action or "
+        f"cheating. Greet with Assalam o Alaikum, politely ask them to pay (or tell you if already paid), say thanks. "
+        f"Output only the message text, no quotes, no explanation."
+    )
+    from . import reminders  # lazy: reminders has no AI dependency, keep the import graph acyclic
+    prompt += (f"\nThe SHOP is writing to the CUSTOMER, so say 'aap' / 'you' for the customer and speak as the shop "
+               f"('hum' / 'we'); never ask the customer to remind you. Example of the wanted style and length "
+               f"(rephrase naturally, keep the facts):\n{reminders.template(lang, tone, shop, amount, when)}")
+    if rejected:
+        prompt += f"\nYour previous attempt was rejected ({', '.join(rejected)}). Fix that."
+    resp = _bedrock().converse(
+        modelId=DRAFT_MODEL_ID,
+        messages=[{"role": "user", "content": [{"text": prompt}]}],
+        inferenceConfig={"maxTokens": 300, "temperature": 0.4},
+    )
+    return "".join(b.get("text", "") for b in resp["output"]["message"]["content"]).strip().strip('"“”')

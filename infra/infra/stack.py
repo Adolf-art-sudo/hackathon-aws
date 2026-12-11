@@ -94,6 +94,16 @@ class PaisaPakkaStack(Stack):
             removal_policy=RemovalPolicy.RETAIN,
         )
 
+        # reminders: drafts + approved reminders (pk item_id, sk reminder_id); also holds one "day#<date>" lock
+        # item per chase item, which enforces "max 1 reminder per item per day"
+        reminders_table = ddb.TableV2(
+            self, "Reminders",
+            partition_key=ddb.Attribute(name="item_id", type=ddb.AttributeType.STRING),
+            sort_key=ddb.Attribute(name="reminder_id", type=ddb.AttributeType.STRING),
+            billing=ddb.Billing.on_demand(),
+            removal_policy=RemovalPolicy.RETAIN,
+        )
+
         # ---- frontend hosting (manual zip deploys, no repo connection) ----
         web = amplify.CfnApp(
             self, "Web", name="paisa-pakka", platform="WEB",
@@ -146,6 +156,8 @@ class PaisaPakkaStack(Stack):
                 "TOKEN_SECRET_PARAM": TOKEN_SECRET_PARAM,
                 "AUDIT_CHAIN_TABLE": audit_chain.table_name,
                 "RECON_TABLE": recon_table.table_name,
+                "REMINDERS_TABLE": reminders_table.table_name,
+                "SHOP_NAME": self.node.try_get_context("shop_name") or "hamari dukaan",
                 "BUSINESS_DAY_START_HOUR": str(day_start),
             },
             log_group=logs.LogGroup(
@@ -197,6 +209,11 @@ class PaisaPakkaStack(Stack):
             actions=["dynamodb:PutItem", "dynamodb:GetItem"],
             resources=[recon_table.table_arn],
         ))
+        # reminders: draft (Put), read/list, approve (transaction = Put lock + Update). No delete.
+        fn.add_to_role_policy(iam.PolicyStatement(
+            actions=["dynamodb:PutItem", "dynamodb:GetItem", "dynamodb:Query", "dynamodb:UpdateItem"],
+            resources=[reminders_table.table_arn],
+        ))
         fn.add_to_role_policy(iam.PolicyStatement(
             actions=["ssm:GetParameter"],
             resources=[self.format_arn(service="ssm", resource="parameter", resource_name=p.lstrip("/"))
@@ -243,6 +260,9 @@ class PaisaPakkaStack(Stack):
             (apigw.HttpMethod.GET, "/admin/sample-data"),
             (apigw.HttpMethod.POST, "/admin/sample-data/reset"),
             (apigw.HttpMethod.GET, "/dashboard"),
+            (apigw.HttpMethod.POST, "/reminders/draft"),
+            (apigw.HttpMethod.POST, "/reminders/{id}/approve"),
+            (apigw.HttpMethod.POST, "/reminders/{id}/opened"),
             (apigw.HttpMethod.GET, "/reconciliation"),
             (apigw.HttpMethod.GET, "/audit"),
             (apigw.HttpMethod.GET, "/audit/verify"),
@@ -281,4 +301,5 @@ class PaisaPakkaStack(Stack):
         CfnOutput(self, "ScreenshotsBucket", value=screenshots.bucket_name)
         CfnOutput(self, "UsersTable", value=users.table_name)
         CfnOutput(self, "AlertsTable", value=alerts.table_name)
+        CfnOutput(self, "RemindersTable", value=reminders_table.table_name)
         CfnOutput(self, "AuditChainTable", value=audit_chain.table_name)

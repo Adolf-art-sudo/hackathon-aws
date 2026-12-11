@@ -56,7 +56,8 @@ export const api = {
   },
   getCheck: (id) => request(`/checks/${encodeURIComponent(id)}`),
   todayChecks: () => request("/checks"),
-  release: (id, reason, text) => post(`/checks/${encodeURIComponent(id)}/release`, { reason, text }),
+  release: (id, reason, text, customer_phone) =>
+    post(`/checks/${encodeURIComponent(id)}/release`, { reason, text, customer_phone: customer_phone || undefined }),
   // owner: staff
   decide: (id, decision) => post(`/checks/${encodeURIComponent(id)}/decision`, { decision }),
   alerts: () => request("/alerts"),
@@ -74,3 +75,8 @@ api.checksOn = (day) => request(`/checks?day=${encodeURIComponent(day)}`);
 
 // Step 6 (owner)
 api.dashboard = () => request("/dashboard");
+
+// Step 7 (owner): approved reminders. The app never sends anything; it only makes a WhatsApp link.
+api.reminderDraft = (item_id, tone, lang) => post("/reminders/draft", { item_id, tone, lang });
+api.reminderApprove = (id, text) => post(`/reminders/${encodeURIComponent(id)}/approve`, { text });
+api.reminderOpened = (id, via) => post(`/reminders/${encodeURIComponent(id)}/opened`, { via });

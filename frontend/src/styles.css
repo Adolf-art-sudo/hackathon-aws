@@ -283,3 +283,16 @@ button.danger { border-color: var(--red); color: var(--red); }
 .all-pakka { font-size: 28px; color: var(--green); margin: 28px 0; text-align: center; }
 .alert-line { width: 100%; min-height: var(--tap); margin-bottom: 8px; text-align: start; color: var(--red);
   background: var(--paper); border: 2px solid var(--red); border-radius: 2px; font-size: 18px; }
+
+/* ===== Step 7: reminders + customer phone ===== */
+.phone-input { width: 100%; min-height: var(--tap); font: 400 20px var(--latin); color: var(--ink); background: var(--paper);
+  border: 2px solid var(--rule); border-radius: 2px; padding: 4px 10px; }
+.phone-input[aria-invalid="true"] { border-color: var(--red); }
+.remind-panel { display: grid; gap: 8px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--rule); }
+.remind-panel textarea { width: 100%; font: 400 18px/1.5 var(--latin); color: var(--ink); background: var(--paper);
+  border: 2px solid var(--rule); border-radius: 2px; padding: 8px 10px; }
+.remind-panel textarea:focus-visible { border-color: var(--blue); }
+.whatsapp-btn { display: flex; align-items: center; justify-content: center; min-height: 64px; font-size: 22px;
+  color: var(--green); background: var(--paper); border: 3px solid var(--green); border-radius: 2px; text-decoration: none; }
+.whatsapp-btn:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
+.remind-hist { list-style: none; margin: 4px 0 0; padding: 0; }

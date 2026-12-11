@@ -17,7 +17,7 @@ from dataclasses import asdict, dataclass
 from datetime import date, datetime, timedelta
 from typing import Callable, Iterable
 
-from . import businessday, checks, checks_api
+from . import businessday, checks, checks_api, phone
 from .masking import public_payment
 
 CREDITED = ("unused", "used")
@@ -56,7 +56,7 @@ def _check_ref(c: dict) -> dict:
     return {"check_id": c["check_id"], "helper_id": c.get("helper_id"),
             "helper_name": c.get("helper_name") or c.get("helper_id"), "reason": c.get("release_reason"),
             "created_at": c["created_at"], "released_at": c.get("released_at"), "verdict": c["verdict"],
-            "sample": bool(c.get("sample"))}
+            "sample": bool(c.get("sample")), "phone_masked": phone.mask(c.get("customer_phone"))}
 
 
 # ---- Kacha sources (append Step 8 cheques here) -------------------------------------------------
