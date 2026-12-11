@@ -14,6 +14,14 @@ async function request(path, options = {}) {
   return body;
 }
 
+async function uploadToS3({ url, fields }, blob) {
+  const form = new FormData();
+  Object.entries(fields).forEach(([k, v]) => form.append(k, v));
+  form.append("file", blob);
+  const res = await fetch(url, { method: "POST", body: form });
+  if (!res.ok) throw new Error(`upload ${res.status}`);
+}
+
 export const api = {
   payments: () => request("/payments"),
   health: () => request("/feed/health"),
@@ -23,4 +31,14 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ image_base64, media_type }),
     }),
+  /** Helper: upload a JPEG blob via presigned POST, then run the Pakka Check. */
+  checkScreenshot: async (blob, onStage) => {
+    onStage?.("uploading");
+    const target = await request("/checks/upload-url", { method: "POST", body: "{}" });
+    await uploadToS3(target, blob);
+    onStage?.("checking");
+    return request("/checks", { method: "POST", body: JSON.stringify({ s3_key: target.s3_key }) });
+  },
+  getCheck: (id) => request(`/checks/${encodeURIComponent(id)}`),
+  todayChecks: () => request("/checks"),
 };

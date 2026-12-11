@@ -80,6 +80,21 @@ def to_rupees(amount: str) -> int:
     return int(round(value))
 
 
+def parse_amount(value) -> int | None:
+    """'Rs 2,500.00' / 2500.0 / '2500' -> 2500. Negative or unreadable -> None (minus often means money sent)."""
+    if value is None or isinstance(value, bool):
+        return None
+    text = str(value)
+    if "-" in text.strip()[:3] or text.strip().startswith("("):
+        return None
+    digits = re.sub(r"[^\d.,]", "", text)
+    try:
+        amount = to_rupees(digits)
+    except ValueError:
+        return None
+    return amount if 0 < amount < 10_000_000 else None
+
+
 def normalize_number(number: str | None) -> str | None:
     if not number:
         return None
@@ -132,12 +147,40 @@ def split_messages(text: str) -> list[str]:
     return [c for c in chunks if c]
 
 
+DISPLAY_TIME_FORMATS = (
+    "%d %b %Y, %I:%M %p", "%d %b %Y %I:%M %p", "%d %b %Y, %H:%M", "%d %b %Y %H:%M",
+    "%d %B %Y, %I:%M %p", "%d %B %Y %I:%M %p", "%d %B %Y, %H:%M", "%d %B %Y %H:%M",
+    "%d-%b-%Y %H:%M", "%d-%b-%Y %I:%M %p", "%d-%b-%Y %H:%M:%S",
+    "%d/%m/%Y %H:%M", "%d/%m/%Y %I:%M %p", "%d/%m/%Y %H:%M:%S", "%d-%m-%Y %H:%M", "%d-%m-%Y %I:%M %p",
+    "%Y-%m-%d %H:%M", "%Y-%m-%d %H:%M:%S", "%b %d, %Y %I:%M %p", "%b %d, %Y, %I:%M %p",
+)
+
+
+def parse_any_time(value) -> str | None:
+    """ISO 8601 or a common on-screen date-time ('11 Dec 2026, 02:03 PM') -> ISO with +05:00, else None.
+    Models sometimes copy the display text instead of converting it."""
+    if not value:
+        return None
+    text = " ".join(str(value).replace("\u202f", " ").split())
+    for parse in [datetime.fromisoformat, *[lambda s, f=f: datetime.strptime(s, f) for f in DISPLAY_TIME_FORMATS]]:
+        try:
+            t = parse(text)  # strptime matches month names and AM/PM case-insensitively
+            break
+        except ValueError:
+            continue
+    else:
+        return None
+    return (t if t.tzinfo else t.replace(tzinfo=PKT)).isoformat()
+
+
 def validate_ai_payment(raw: dict, source_text: str | None) -> ParsedPayment | None:
     """Accept an AI-extracted payment only if it is complete and (for SMS) grounded in the text."""
     try:
         txn_id = re.sub(r"\s", "", str(raw.get("txn_id") or ""))
-        amount = to_rupees(str(raw.get("amount")))
-        received_at = datetime.fromisoformat(str(raw.get("received_at")))
+        amount = parse_amount(raw.get("amount"))
+        if amount is None:
+            return None
+        received_at = datetime.fromisoformat(parse_any_time(raw.get("received_at")) or "invalid")
     except (TypeError, ValueError):
         return None
     if not re.fullmatch(r"[A-Za-z0-9]{6,24}", txn_id) or amount <= 0:

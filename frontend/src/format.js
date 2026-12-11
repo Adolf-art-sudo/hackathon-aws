@@ -22,6 +22,24 @@ export function walletName(w) {
   return w === "jazzcash" ? "JazzCash" : w === "easypaisa" ? "Easypaisa" : "Wallet";
 }
 
+/** "11 Dec, 14:32" in Pakistan time. */
+export function dateTime(iso) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  const date = d.toLocaleDateString("en-GB", { timeZone: TZ, day: "numeric", month: "short" });
+  const time = d.toLocaleTimeString("en-GB", { timeZone: TZ, hour: "2-digit", minute: "2-digit" });
+  return `${date}, ${time}`;
+}
+
+/** Downscale to ~1280px JPEG for slow data; returns a Blob for presigned upload. */
+export async function shrinkToBlob(file, maxSide = 1280, quality = 0.8) {
+  const { base64 } = await shrinkImage(file, maxSide, quality);
+  const bin = atob(base64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new Blob([bytes], { type: "image/jpeg" });
+}
+
 /** Downscale a photo to keep uploads small on slow data. Returns { base64, type }. */
 export async function shrinkImage(file, maxSide = 1600, quality = 0.85) {
   const url = URL.createObjectURL(file);

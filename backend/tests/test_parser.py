@@ -91,3 +91,26 @@ class TestValidateAi:
     ])
     def test_incomplete_rejected(self, bad):
         assert parser.validate_ai_payment(bad, None) is None
+
+
+@pytest.mark.parametrize("text,expected", [
+    ("2026-12-11T14:03:00+05:00", "2026-12-11T14:03:00+05:00"),
+    ("2026-12-11T14:03:00", "2026-12-11T14:03:00+05:00"),
+    ("11 Dec 2026, 02:03 PM", "2026-12-11T14:03:00+05:00"),
+    ("11 dec 2026 2:03 pm", "2026-12-11T14:03:00+05:00"),
+    ("11 December 2026, 14:03", "2026-12-11T14:03:00+05:00"),
+    ("11-Dec-2026 14:03", "2026-12-11T14:03:00+05:00"),
+    ("11/12/2026 14:03", "2026-12-11T14:03:00+05:00"),
+    ("Dec 11, 2026 2:03 PM", "2026-12-11T14:03:00+05:00"),
+    ("yesterday", None), (None, None), ("", None),
+])
+def test_parse_any_time(text, expected):
+    assert parser.parse_any_time(text) == expected
+
+
+@pytest.mark.parametrize("value,expected", [
+    (2500, 2500), (2500.0, 2500), ("2,500.00", 2500), ("Rs 2,500", 2500), ("PKR 640", 640),
+    (-5, None), ("-1,000", None), ("- Rs 200.00", None), (None, None), ("abc", None), (0, None), (True, None),
+])
+def test_parse_amount(value, expected):
+    assert parser.parse_amount(value) == expected

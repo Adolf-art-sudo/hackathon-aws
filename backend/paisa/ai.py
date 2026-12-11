@@ -79,9 +79,9 @@ HISTORY_PROMPT = (
 )
 
 
-def _call_tool(content: list, tool: dict, max_tokens: int) -> dict:
+def _call_tool(content: list, tool: dict, max_tokens: int, model_id: str | None = None) -> dict:
     resp = _bedrock().converse(
-        modelId=MODEL_ID,
+        modelId=model_id or MODEL_ID,
         messages=[{"role": "user", "content": content}],
         inferenceConfig={"maxTokens": max_tokens, "temperature": 0},
         toolConfig={"tools": [{"toolSpec": tool}], "toolChoice": {"tool": {"name": tool["name"]}}},
@@ -113,3 +113,47 @@ def extract_history_rows(image: bytes, image_format: str, year: int) -> list[dic
         return []
     rows = data.get("rows")
     return [r for r in rows if isinstance(r, dict)] if isinstance(rows, list) else []
+
+
+RECEIPT_TOOL = {
+    "name": "record_receipt",
+    "description": "Record what a customer's mobile-wallet payment confirmation screenshot shows.",
+    "inputSchema": {"json": {
+        "type": "object",
+        "properties": {
+            "is_payment_screenshot": {
+                "type": "boolean",
+                "description": "True only if the image is a confirmation/receipt of a money transfer that was sent.",
+            },
+            "amount": {"type": "number", "description": "Amount transferred, in rupees. Omit if unreadable."},
+            "txn_id": {"type": "string",
+                       "description": "Transaction / TID / Trx / Ref ID exactly as printed. Omit if any digit is unreadable or hidden."},
+            "time": {"type": "string", "description": "Transfer date and time copied EXACTLY as printed (e.g. '11 Dec 2026, 02:03 PM'). Do not convert. Omit if not shown."},
+            "sender_name": {"type": "string", "description": "Name of the person who SENT the money, if shown."},
+            "sender_number": {"type": "string", "description": "Mobile/account number of the sender, if shown."},
+            "wallet": {"type": "string", "description": "Wallet/app name shown on the screenshot, if any."},
+        },
+        "required": ["is_payment_screenshot"],
+    }},
+}
+
+RECEIPT_PROMPT = (
+    "A shop helper received this image from a customer as proof of payment. Call record_receipt. "
+    "If it is not a money-transfer confirmation (e.g. a chat, balance screen, advert, random photo), set "
+    "is_payment_screenshot=false. Copy the amount and transaction ID exactly as printed; if any digit of the "
+    "transaction ID is blurred, covered or cut off, omit txn_id instead of guessing. Never invent values. "
+    "If the year is not shown, assume {year}."
+)
+
+
+def extract_receipt(image: bytes, image_format: str, year: int, model_id: str | None = None) -> dict:
+    """Raw structured fields from a customer's payment screenshot (validate before use)."""
+    return _call_tool(
+        [
+            {"image": {"format": image_format, "source": {"bytes": image}}},
+            {"text": RECEIPT_PROMPT.replace("{year}", str(year))},
+        ],
+        RECEIPT_TOOL,
+        max_tokens=500,
+        model_id=model_id,
+    )

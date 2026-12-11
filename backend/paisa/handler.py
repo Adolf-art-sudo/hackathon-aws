@@ -1,4 +1,4 @@
-"""Single Lambda behind the HTTP API (payload format 2.0). Routes Feature 1 endpoints."""
+"""Single Lambda behind the HTTP API (payload format 2.0). Routes Feature 1 + 2 endpoints."""
 from __future__ import annotations
 
 import base64
@@ -7,11 +7,12 @@ import hmac
 import json
 import logging
 import os
+import re
 from datetime import datetime, timezone
 
 import boto3
 
-from . import ai, service
+from . import ai, checks_api, service
 from .masking import public_payment
 from .parser import PKT
 from .store import Store
@@ -115,12 +116,25 @@ ROUTES = {
     ("POST", "/payments/import-history"): import_history,
     ("GET", "/payments"): list_payments,
     ("GET", "/feed/health"): health,
+    ("POST", "/checks/upload-url"): lambda e: checks_api.upload_url(e, reply, read_json),
+    ("POST", "/checks"): lambda e: checks_api.create_check(e, reply, read_json, store()),
+    ("GET", "/checks"): lambda e: checks_api.list_checks(e, reply, store()),
 }
+CHECK_PATH = re.compile(r"^/checks/([^/]+)$")
+
+
+def resolve(method: str, path: str):
+    route = ROUTES.get((method, path))
+    if route is None and method == "GET":
+        m = CHECK_PATH.match(path or "")
+        if m and m.group(1) != "upload-url":
+            return lambda e: checks_api.get_check(e, reply, store(), m.group(1))
+    return route
 
 
 def main(event: dict, context=None) -> dict:
     http = event.get("requestContext", {}).get("http", {})
-    route = ROUTES.get((http.get("method"), event.get("rawPath")))
+    route = resolve(http.get("method"), event.get("rawPath"))
     if route is None:
         return reply(404, {"error": "not found"})
     try:

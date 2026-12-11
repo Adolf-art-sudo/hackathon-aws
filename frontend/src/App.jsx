@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { LANGS, LangContext, T, ts } from "./i18n.jsx";
+import { LangToggle, storedLang } from "./components/LangToggle.jsx";
+import { LangContext, T } from "./i18n.jsx";
 import PaymentsInbox from "./pages/PaymentsInbox.jsx";
 
 const TABS = [
@@ -12,7 +13,7 @@ const READY = new Set(["paisay"]); // other owner tabs arrive in later steps
 
 export default function App() {
   // Owner default language is Urdu (docs/DESIGN.md).
-  const [lang, setLang] = useState(() => localStorage.getItem("pp.lang") || "ur");
+  const [lang, setLang] = useState(() => storedLang("pp.lang", "ur"));
   const [tab, setTab] = useState("paisay");
 
   useEffect(() => {
@@ -24,20 +25,7 @@ export default function App() {
     <LangContext.Provider value={lang}>
       <header className="topbar">
         <T k="appName" as="h1" className="brand" />
-        <div className="lang-toggle" role="group" aria-label={ts("language", lang)}>
-          {LANGS.map((l) => (
-            <button
-              key={l.id}
-              type="button"
-              className={l.id === "ur" ? "ur" : ""}
-              lang={l.id === "ur" ? "ur" : "en"}
-              aria-pressed={lang === l.id}
-              onClick={() => setLang(l.id)}
-            >
-              {l.label}
-            </button>
-          ))}
-        </div>
+        <LangToggle lang={lang} setLang={setLang} />
       </header>
 
       <main className="page">{tab === "paisay" && <PaymentsInbox />}</main>

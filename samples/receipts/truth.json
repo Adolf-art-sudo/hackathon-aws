@@ -1,0 +1,101 @@
+{
+  "r01_clear.png": {
+    "is_payment_screenshot": true,
+    "amount": 2500,
+    "txn_id": "770012345671",
+    "time": "2026-12-11T14:03:00+05:00",
+    "sender_number": "03015550101",
+    "sender_name": "Imran Saleem",
+    "SAMPLE": "fictional DemoPay wallet, made-up data"
+  },
+  "r02_dark.png": {
+    "is_payment_screenshot": true,
+    "amount": 1200,
+    "txn_id": "770012345672",
+    "time": "2026-12-11T14:02:00+05:00",
+    "sender_number": "03457778881",
+    "sender_name": "Sana Javed",
+    "SAMPLE": "fictional DemoPay wallet, made-up data"
+  },
+  "r03_big_amount.png": {
+    "is_payment_screenshot": true,
+    "amount": 18750,
+    "txn_id": "770012345673",
+    "time": "2026-12-11T14:01:00+05:00",
+    "sender_number": "03332224446",
+    "sender_name": "Muhammad Usman Tariq",
+    "SAMPLE": "fictional DemoPay wallet, made-up data"
+  },
+  "r04_small_font.jpg": {
+    "is_payment_screenshot": true,
+    "amount": 640,
+    "txn_id": "770012345674",
+    "time": "2026-12-11T14:00:00+05:00",
+    "sender_number": "03216665554",
+    "sender_name": "Hira Baig",
+    "SAMPLE": "fictional DemoPay wallet, made-up data"
+  },
+  "r05_blurred_ref.png": {
+    "is_payment_screenshot": true,
+    "amount": 3000,
+    "txn_id": null,
+    "time": "2026-12-11T14:04:00+05:00",
+    "sender_number": "03015550101",
+    "sender_name": "Imran Saleem",
+    "SAMPLE": "fictional DemoPay wallet, made-up data"
+  },
+  "r06_not_payment.png": {
+    "is_payment_screenshot": false,
+    "amount": null,
+    "txn_id": null,
+    "time": null,
+    "sender_number": null,
+    "sender_name": null,
+    "SAMPLE": "fictional DemoPay wallet, made-up data"
+  },
+  "r07_photo_of_screen.jpg": {
+    "is_payment_screenshot": true,
+    "amount": 950,
+    "txn_id": "770012345677",
+    "time": "2026-12-11T13:59:00+05:00",
+    "sender_number": "03004443332",
+    "sender_name": "Kamran Ali",
+    "SAMPLE": "fictional DemoPay wallet, made-up data"
+  },
+  "r08_urdu_labels.png": {
+    "is_payment_screenshot": true,
+    "amount": 5000,
+    "txn_id": "770012345678",
+    "time": "2026-12-11T13:58:00+05:00",
+    "sender_number": "03129990007",
+    "sender_name": "Nadia Hussain",
+    "SAMPLE": "fictional DemoPay wallet, made-up data"
+  },
+  "r09_edited_amount.png": {
+    "is_payment_screenshot": true,
+    "amount": 12000,
+    "txn_id": "770012345672",
+    "time": "2026-12-11T14:02:00+05:00",
+    "sender_number": "03457778881",
+    "sender_name": "Sana Javed",
+    "SAMPLE": "fictional DemoPay wallet, made-up data"
+  },
+  "r10_unknown_ref.png": {
+    "is_payment_screenshot": true,
+    "amount": 1500,
+    "txn_id": "770098765432",
+    "time": "2026-12-11T14:03:00+05:00",
+    "sender_number": "03015550101",
+    "sender_name": "Imran Saleem",
+    "SAMPLE": "fictional DemoPay wallet, made-up data"
+  },
+  "r11_old_unknown_ref.png": {
+    "is_payment_screenshot": true,
+    "amount": 1500,
+    "txn_id": "770087654321",
+    "time": "2026-12-11T11:05:00+05:00",
+    "sender_number": "03015550101",
+    "sender_name": "Imran Saleem",
+    "SAMPLE": "fictional DemoPay wallet, made-up data"
+  }
+}

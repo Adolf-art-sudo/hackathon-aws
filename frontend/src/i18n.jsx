@@ -55,6 +55,49 @@ const S = {
   tabCheque: { roman: "Cheque", ur: "چیک", en: "Cheque" },
   tabStaff: { roman: "Staff", ur: "اسٹاف", en: "Staff" },
   soon: { roman: "Jald", ur: "جلد", en: "Soon" },
+
+  // ---- helper screen ----
+  helperName: { roman: "Helper", ur: "ہیلپر", en: "Helper" },
+  screenshotButton: { roman: "📷 Screenshot lagao", ur: "📷 اسکرین شاٹ لگائیں", en: "📷 Add screenshot" },
+  idle: {
+    roman: "Customer ka payment screenshot lagayein",
+    ur: "گاہک کا پیمنٹ اسکرین شاٹ لگائیں",
+    en: "Add the customer's payment screenshot",
+  },
+  uploading: { roman: "Bhej rahe hain…", ur: "بھیج رہے ہیں…", en: "Sending…" },
+  checking: { roman: "Check kar rahe hain…", ur: "چیک کر رہے ہیں…", en: "Checking…" },
+  onScreenshot: { roman: "Screenshot mein: {amount} · TID {txn}", ur: "اسکرین شاٹ میں: {amount} · TID {txn}", en: "On screenshot: {amount} · TID {txn}" },
+  todayChecks: { roman: "Aaj ke checks", ur: "آج کے چیک", en: "Today's checks" },
+  noChecks: { roman: "Aaj abhi tak koi check nahi", ur: "آج ابھی تک کوئی چیک نہیں", en: "No checks yet today" },
+  timeLeft: { roman: "Baqi waqt", ur: "باقی وقت", en: "Time left" },
+
+  // ---- verdicts (docs/DESIGN.md; Urdu is draft – to be checked by native reader) ----
+  PAKKA: { roman: "Paisay aa gaye", ur: "پیسے آ گئے", en: "Payment received" },
+  AMOUNT_MISMATCH: {
+    roman: "Raqam ghalat hai — screenshot {x}, asal {y}",
+    ur: "رقم غلط ہے — اسکرین شاٹ میں {x}، اصل میں {y}",
+    en: "Amount doesn't match — screenshot {x}, received {y}",
+  },
+  ALREADY_USED: {
+    roman: "Yeh raseed pehle istemal ho chuki — {when}",
+    ur: "یہ رسید پہلے استعمال ہو چکی ہے — {when}",
+    en: "This receipt was already used — {when}",
+  },
+  NOT_YET: {
+    roman: "Abhi paisay nahi aaye — thora intezar karein",
+    ur: "ابھی پیسے نہیں آئے — تھوڑا انتظار کریں",
+    en: "Payment not received yet — please wait a little",
+  },
+  NOT_FOUND: { roman: "Paisay nahi mile — maalik ko batayein", ur: "پیسے نہیں ملے — مالک کو بتائیں", en: "Payment not found — tell the owner" },
+  PROBABLE: { roman: "Shayad sahi hai — maalik confirm karein", ur: "شاید درست ہے — مالک تصدیق کرے", en: "Probably correct — owner must confirm" },
+  NOT_PAYMENT: {
+    roman: "Yeh payment ka screenshot nahi hai",
+    ur: "یہ پیمنٹ کا اسکرین شاٹ نہیں ہے",
+    en: "This is not a payment screenshot",
+  },
+  stampPakka: { roman: "PAKKA", ur: "پکا", en: "PAKKA" },
+  stampRuko: { roman: "RUKO", ur: "رکیں", en: "RUKO" },
+  stampIntezar: { roman: "INTEZAR", ur: "انتظار", en: "INTEZAR" },
 };
 
 export const LangContext = createContext("ur");

@@ -45,11 +45,14 @@ Pakistani khata register + rubber stamp.
 | PAKKA | green ✓ | PAKKA / پکا | "Paisay aa gaye" | "پیسے آ گئے" | "Payment received" |
 | AMOUNT_MISMATCH | red ⚠ | RUKO / رکیں | "Raqam ghalat hai — screenshot Rs X, asal Rs Y" | "رقم غلط ہے — اسکرین شاٹ میں Rs X، اصل میں Rs Y" | "Amount doesn't match — screenshot Rs X, received Rs Y" |
 | ALREADY_USED | red ⚠ | RUKO / رکیں | "Yeh raseed pehle istemal ho chuki — &lt;date time&gt;" | "یہ رسید پہلے استعمال ہو چکی ہے — &lt;date time&gt;" | "This receipt was already used — &lt;date time&gt;" |
-| NOT_YET | amber ⏳ | INTEZAR / انتظار | "Abhi paisay nahi aaye — 2 minute intezar karein" + countdown ring | "ابھی پیسے نہیں آئے — 2 منٹ انتظار کریں" | "Payment not received yet — wait 2 minutes" |
+| NOT_YET | amber ⏳ | INTEZAR / انتظار | "Abhi paisay nahi aaye — thora intezar karein" + countdown ring (shows remaining time of the 5-minute recheck) | "ابھی پیسے نہیں آئے — تھوڑا انتظار کریں" | "Payment not received yet — please wait a little" |
 | NOT_FOUND | red ✕ | RUKO / رکیں | "Paisay nahi mile — maalik ko batayein" | "پیسے نہیں ملے — مالک کو بتائیں" | "Payment not found — tell the owner" |
 | PROBABLE | amber ? | INTEZAR / انتظار | "Shayad sahi hai — maalik confirm karein" | "شاید درست ہے — مالک تصدیق کرے" | "Probably correct — owner must confirm" |
+| NOT_PAYMENT (not a verdict) | amber ? line, **no stamp** | — | "Yeh payment ka screenshot nahi hai" | "یہ پیمنٹ کا اسکرین شاٹ نہیں ہے" | "This is not a payment screenshot" |
 
 **Stamp words:** PAKKA = پکا, RUKO = رکیں, INTEZAR = انتظار.
+
+**Storage rule:** Urdu strings are stored in normal logical order (first letter first) and must be checked rendered right-to-left in a browser, not in a terminal (terminals often show RTL text back-to-front).
 
 **Bidi rule:** in Urdu lines, wrap amounts and dates in `<bdi dir="ltr">…</bdi>` so numbers don't flip in right-to-left text.
 Example: `رقم غلط ہے — اسکرین شاٹ میں <bdi dir="ltr">Rs 2,500</bdi>، اصل میں <bdi dir="ltr">Rs 2,000</bdi>`

@@ -12,6 +12,7 @@ from aws_cdk import (
     aws_iam as iam,
     aws_lambda as lambda_,
     aws_logs as logs,
+    aws_s3 as s3,
 )
 from constructs import Construct
 
@@ -45,10 +46,45 @@ class PaisaPakkaStack(Stack):
             removal_policy=RemovalPolicy.RETAIN,
         )
 
+        checks_table = ddb.TableV2(
+            self, "Checks",
+            partition_key=ddb.Attribute(name="check_id", type=ddb.AttributeType.STRING),
+            billing=ddb.Billing.on_demand(),
+            global_secondary_indexes=[ddb.GlobalSecondaryIndexPropsV2(
+                index_name="by_day",
+                partition_key=ddb.Attribute(name="day", type=ddb.AttributeType.STRING),
+                sort_key=ddb.Attribute(name="created_at", type=ddb.AttributeType.STRING),
+            )],
+            removal_policy=RemovalPolicy.RETAIN,
+        )
+
         # ---- frontend hosting (manual zip deploys, no repo connection) ----
-        web = amplify.CfnApp(self, "Web", name="paisa-pakka", platform="WEB")
+        web = amplify.CfnApp(
+            self, "Web", name="paisa-pakka", platform="WEB",
+            # Single-page app: serve index.html for client routes like /helper.
+            custom_rules=[amplify.CfnApp.CustomRuleProperty(
+                source="</^[^.]+$|\\.(?!(css|gif|ico|jpg|js|png|txt|svg|woff|woff2|ttf|map|json|webp)$)([^.]+$)/>",
+                target="/index.html", status="200")],
+        )
         amplify.CfnBranch(self, "WebMain", app_id=web.attr_app_id, branch_name="main", stage="PRODUCTION")
         web_origin = f"https://main.{web.attr_default_domain}"
+
+        # ---- customer screenshots: private, encrypted, HTTPS-only, auto-deleted after 30 days ----
+        screenshots = s3.Bucket(
+            self, "Screenshots",
+            block_public_access=s3.BlockPublicAccess.BLOCK_ALL,
+            encryption=s3.BucketEncryption.S3_MANAGED,
+            enforce_ssl=True,
+            object_ownership=s3.ObjectOwnership.BUCKET_OWNER_ENFORCED,
+            lifecycle_rules=[s3.LifecycleRule(expiration=Duration.days(30))],
+            cors=[s3.CorsRule(
+                allowed_methods=[s3.HttpMethods.POST],
+                allowed_origins=[web_origin, "http://localhost:5173"],
+                allowed_headers=["*"],
+                max_age=3600,
+            )],
+            removal_policy=RemovalPolicy.RETAIN,
+        )
 
         # ---- API lambda ----------------------------------------------------
         fn = lambda_.Function(
@@ -67,15 +103,27 @@ class PaisaPakkaStack(Stack):
                 "AUDIT_TABLE": audit.table_name,
                 "MODEL_ID": model_id,
                 "INGEST_TOKEN_PARAM": INGEST_TOKEN_PARAM,
+                "CHECKS_TABLE": checks_table.table_name,
+                "SCREENSHOTS_BUCKET": screenshots.bucket_name,
             },
             log_group=logs.LogGroup(
                 self, "ApiLogs", retention=logs.RetentionDays.ONE_WEEK, removal_policy=RemovalPolicy.DESTROY),
         )
 
-        # payments: read + insert only (claiming/updating comes in Step 3)
+        # payments: read, insert, and the conditional claim update. No DeleteItem.
         fn.add_to_role_policy(iam.PolicyStatement(
-            actions=["dynamodb:PutItem", "dynamodb:GetItem", "dynamodb:Scan", "dynamodb:Query"],
+            actions=["dynamodb:PutItem", "dynamodb:GetItem", "dynamodb:Scan", "dynamodb:Query", "dynamodb:UpdateItem"],
             resources=[payments.table_arn],
+        ))
+        # checks: create, read, verdict updates on re-check. No DeleteItem.
+        fn.add_to_role_policy(iam.PolicyStatement(
+            actions=["dynamodb:PutItem", "dynamodb:GetItem", "dynamodb:Query", "dynamodb:UpdateItem"],
+            resources=[checks_table.table_arn, f"{checks_table.table_arn}/index/*"],
+        ))
+        # screenshots: PutObject is needed to sign the browser's presigned POST; GetObject to read it.
+        fn.add_to_role_policy(iam.PolicyStatement(
+            actions=["s3:PutObject", "s3:GetObject"],
+            resources=[screenshots.arn_for_objects("checks/*")],
         ))
         # audit_log: append + read only. No UpdateItem/DeleteItem anywhere -> append-only by IAM.
         fn.add_to_role_policy(iam.PolicyStatement(
@@ -112,6 +160,10 @@ class PaisaPakkaStack(Stack):
             (apigw.HttpMethod.POST, "/payments/import-history"),
             (apigw.HttpMethod.GET, "/payments"),
             (apigw.HttpMethod.GET, "/feed/health"),
+            (apigw.HttpMethod.POST, "/checks/upload-url"),
+            (apigw.HttpMethod.POST, "/checks"),
+            (apigw.HttpMethod.GET, "/checks"),
+            (apigw.HttpMethod.GET, "/checks/{id}"),
         ]:
             api.add_routes(path=path, methods=[method], integration=integration)
 
@@ -125,3 +177,5 @@ class PaisaPakkaStack(Stack):
         CfnOutput(self, "WebUrl", value=web_origin)
         CfnOutput(self, "PaymentsTable", value=payments.table_name)
         CfnOutput(self, "AuditTable", value=audit.table_name)
+        CfnOutput(self, "ChecksTable", value=checks_table.table_name)
+        CfnOutput(self, "ScreenshotsBucket", value=screenshots.bucket_name)
