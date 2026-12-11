@@ -1,7 +1,10 @@
-"""DynamoDB access. audit_log is append-only: this module has no update/delete for it."""
+"""DynamoDB access. audit_log is append-only (no update/delete here, none allowed by IAM) and hash-chained:
+each append is one transaction that advances the single chain-head item and writes the sealed entry."""
 from __future__ import annotations
 
 import os
+import random
+import time
 import uuid
 from datetime import datetime, timezone
 
@@ -9,7 +12,10 @@ import boto3
 from boto3.dynamodb.conditions import Attr, Key
 from botocore.exceptions import ClientError
 
+from . import audit_chain
 from .parser import PKT
+
+CHAIN_KEY = {"chain": "main"}
 
 
 def now_iso() -> str:
@@ -25,6 +31,8 @@ class Store:
         self.checks = ddb.Table(checks_table or os.environ.get("CHECKS_TABLE", "unset"))
         self.users = ddb.Table(os.environ.get("USERS_TABLE", "unset"))
         self.alerts = ddb.Table(os.environ.get("ALERTS_TABLE", "unset"))
+        self.chain = ddb.Table(os.environ.get("AUDIT_CHAIN_TABLE", "unset"))
+        self.recon = ddb.Table(os.environ.get("RECON_TABLE", "unset"))
 
     @staticmethod
     def _scan(table, **kwargs) -> list[dict]:
@@ -219,25 +227,86 @@ class Store:
                 return False
             raise
 
-    def list_checks(self, day: str, limit: int = 200) -> list[dict]:
+    def list_checks(self, day: str, limit: int = 500) -> list[dict]:
+        """Checks of one CALENDAR day (the by_day index), newest first."""
         page = self.checks.query(
             IndexName="by_day", KeyConditionExpression=Key("day").eq(day), ScanIndexForward=False, Limit=limit)
         return page.get("Items", [])
 
-    # ---- audit_log (append-only) ---------------------------------------
-    def append_audit(self, event: str, actor: str, details: dict | None = None) -> None:
-        ts = now_iso()
-        self.audit.put_item(
-            Item={
-                "day": ts[:10],
-                "sk": f"{ts}#{uuid.uuid4().hex[:8]}",
-                "ts": ts,
-                "event": event,
-                "actor": actor,
-                "details": details or {},
-            },
-            ConditionExpression="attribute_not_exists(sk)",
-        )
+    def checks_between(self, start: datetime, end: datetime) -> list[dict]:
+        """Checks created in [start, end) (spans calendar days), newest first."""
+        days, d = [], start.date()
+        while d <= end.date():
+            days.append(d.isoformat())
+            d = d.fromordinal(d.toordinal() + 1)
+        out = []
+        for day in days:
+            out += [i for i in self.list_checks(day)
+                    if start <= datetime.fromisoformat(i["created_at"]) < end]
+        return sorted(out, key=lambda i: i["created_at"], reverse=True)
+
+    def checks_with_verdict(self, verdict: str) -> list[dict]:
+        return self._scan(self.checks, FilterExpression=Attr("verdict").eq(verdict))
+
+    # ---- reconciliation snapshots ------------------------------------------
+    def put_recon_snapshot(self, item: dict) -> None:
+        self.recon.put_item(Item=item)
+
+    def get_recon_snapshot(self, date: str) -> dict | None:
+        return self.recon.get_item(Key={"date": date}).get("Item")
+
+    # ---- audit_log (append-only, hash-chained) ---------------------------
+    def append_audit(self, event: str, actor: str, details: dict | None = None) -> dict:
+        """Seal the entry onto the chain and write it together with the new chain head, atomically.
+        If another writer advanced the head first, the transaction is cancelled and we retry on the new head,
+        so the chain can never fork."""
+        # The resource's client serialises plain Python values itself (boto3 TransformationInjector),
+        # so TransactItems take plain values here, not {"S": ...} attribute values.
+        client = self.audit.meta.client
+        for attempt in range(12):
+            head = self.chain.get_item(Key=CHAIN_KEY, ConsistentRead=True).get("Item")
+            prev_seq = int(head["seq"]) if head else 0
+            prev_hash = head["head_hash"] if head else audit_chain.GENESIS
+            ts = now_iso()
+            entry = audit_chain.seal({"day": ts[:10], "sk": f"{ts}#{uuid.uuid4().hex[:8]}", "ts": ts,
+                                      "event": event, "actor": actor, "details": details or {}},
+                                     prev_seq, prev_hash)
+            try:
+                client.transact_write_items(TransactItems=[
+                    {"Update": {
+                        "TableName": self.chain.name, "Key": CHAIN_KEY,
+                        "UpdateExpression": "SET seq = :new, head_hash = :h",
+                        "ConditionExpression": "seq = :old" if prev_seq else "attribute_not_exists(seq)",
+                        "ExpressionAttributeValues": {":new": entry["seq"], ":h": entry["hash"],
+                                                      **({":old": prev_seq} if prev_seq else {})},
+                    }},
+                    {"Put": {"TableName": self.audit.name, "Item": entry,
+                             "ConditionExpression": "attribute_not_exists(sk)"}},
+                ])
+                return entry
+            except ClientError as e:
+                if e.response["Error"]["Code"] not in ("TransactionCanceledException", "TransactionConflictException"):
+                    raise
+                time.sleep(random.uniform(0.02, 0.1) * (attempt + 1))
+        raise RuntimeError("audit chain busy, gave up after retries")
+
+    def audit_entries(self) -> list[dict]:
+        return self._scan(self.audit)
+
+    def audit_head(self) -> dict | None:
+        return self.chain.get_item(Key=CHAIN_KEY, ConsistentRead=True).get("Item")
+
+    def audit_for_days(self, days: list[str]) -> list[dict]:
+        out = []
+        for day in days:
+            kwargs = {"KeyConditionExpression": Key("day").eq(day)}
+            while True:
+                page = self.audit.query(**kwargs)
+                out += page.get("Items", [])
+                if "LastEvaluatedKey" not in page:
+                    break
+                kwargs["ExclusiveStartKey"] = page["LastEvaluatedKey"]
+        return out
 
     def last_event_time(self, event: str) -> str | None:
         page = self.audit.query(

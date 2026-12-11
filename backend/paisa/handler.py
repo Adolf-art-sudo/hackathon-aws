@@ -18,7 +18,7 @@ from datetime import datetime, timezone
 
 import boto3
 
-from . import ai, auth, checks_api, service
+from . import ai, auth, checks_api, owner_api, service
 from .masking import public_payment
 from .parser import PKT
 from .store import Store
@@ -174,6 +174,9 @@ ROUTES = {
     ("POST", "/alerts/seen"): (OWNER, lambda e, s: checks_api.mark_alerts_seen(e, reply, read_json, S(), s)),
     ("GET", "/admin/sample-data"): (OWNER, lambda e, s: checks_api.sample_summary(e, reply, S(), s)),
     ("POST", "/admin/sample-data/reset"): (OWNER, lambda e, s: checks_api.reset_sample(e, reply, read_json, S(), s)),
+    ("GET", "/reconciliation"): (OWNER, lambda e, s: owner_api.reconciliation(e, reply, S(), s)),
+    ("GET", "/audit"): (OWNER, lambda e, s: owner_api.audit_timeline(e, reply, S(), s)),
+    ("GET", "/audit/verify"): (OWNER, lambda e, s: owner_api.audit_verify(e, reply, S(), s)),
 }
 # Parameterised routes: (method, regex) -> (access, fn(event, session, id))
 PATTERNS = [
@@ -201,6 +204,9 @@ def resolve(method: str, path: str):
 
 
 def main(event: dict, context=None) -> dict:
+    # Direct invocation by EventBridge Scheduler (API Gateway events always carry requestContext).
+    if "requestContext" not in event and event.get("task") == "daily_reconciliation":
+        return owner_api.daily_task(store(), day=event.get("date"))
     http = event.get("requestContext", {}).get("http", {})
     found = resolve(http.get("method"), event.get("rawPath"))
     if found is None:

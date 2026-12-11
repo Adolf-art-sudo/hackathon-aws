@@ -60,3 +60,19 @@ Roles are enforced server-side in `backend/paisa/handler.py` (`Authorization: Be
 | GET | `/feed/health` | owner | `live` / `quiet` / `stale` / `never` |
 | GET | `/alerts`, POST `/alerts/seen` | owner | Released-without-confirmation alerts + badge |
 | GET | `/admin/sample-data`, POST `/admin/sample-data/reset` | owner | Counts / delete items marked `sample=true` (`{"confirm":"RESET"}`) |
+| GET | `/reconciliation?date=YYYY-MM-DD` | owner | Business day's hisaab: per helper, releases + current status, payments with no check, PROBABLE awaiting, kacha; Pakka vs Kacha (each rupee in one bucket) |
+| GET | `/audit?date=&helper=` | owner | Audit timeline of a business day |
+| GET | `/audit/verify` | owner | Re-checks the audit hash chain: OK or the first broken entry |
+
+## Business day, daily hisaab, audit chain
+
+- A business day runs 04:00 → 03:59 PKT (CDK context `business_day_start_hour`, env `BUSINESS_DAY_START_HOUR`).
+- EventBridge Scheduler (`cron(1 4 * * ? *)`, Asia/Karachi) snapshots the day that just ended into the
+  Reconciliation table and adds the owner alert "Aaj ka hisaab tayar hai". Re-run a finished day by hand:
+  invoke the API Lambda with `{"task": "daily_reconciliation", "date": "YYYY-MM-DD"}`.
+- `audit_log` is append-only (IAM: Put/Query/Scan only) and hash-chained: each entry has `seq`, `prev_hash`,
+  `hash`; one transaction advances the AuditChain head and writes the entry, so concurrent writers cannot fork
+  the chain. Entries from before Step 5 are reported as "unchained".
+- Kacha is built from `recon.KACHA_SOURCES` (pending payments, unpaid releases, PROBABLE awaiting); Step 8 adds
+  uncleared post-dated cheques there.
+- AWS quota note: this project's Lambda concurrency limit is 10; an 11th simultaneous request gets HTTP 503.

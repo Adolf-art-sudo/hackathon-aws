@@ -13,7 +13,7 @@ import boto3
 from botocore.config import Config
 from botocore.exceptions import ClientError
 
-from . import ai, checks
+from . import ai, businessday, checks
 from .checks import Extracted, Result
 from .parser import PKT
 
@@ -222,14 +222,15 @@ def get_check(event, reply, store, check_id: str, session) -> dict:
 
 
 def list_checks(event, reply, store, session) -> dict:
+    """Checks of one BUSINESS day (default: the current one, so 01:30 still lists the evening's checks)."""
     now = checks.now_pkt()
     q = event.get("queryStringParameters") or {}
-    day = q.get("day") or now.date().isoformat()
     try:
-        datetime.strptime(day, "%Y-%m-%d")
+        day = businessday.parse(q["day"]) if q.get("day") else businessday.today(now)
     except ValueError:
         return reply(400, {"error": "day must be YYYY-MM-DD"})
-    items = store.list_checks(day)
+    items = store.checks_between(*businessday.window(day))
+    day = day.isoformat()
     if is_owner(session):
         if q.get("helper"):
             items = [i for i in items if i.get("helper_id") == q["helper"]]
@@ -320,6 +321,8 @@ def refresh_released(store, now: datetime | None = None) -> list[tuple[dict, dic
     now = now or checks.now_pkt()
     out = []
     for alert in store.list_alerts():
+        if not alert.get("check_id"):
+            continue  # daily "hisaab tayar" alerts have no check
         item = store.get_check(alert["check_id"])
         if item is None:
             continue
@@ -331,6 +334,7 @@ def public_alert(alert: dict, item: dict) -> dict:
     current = item.get("verdict")
     return {
         "alert_id": alert["alert_id"],
+        "kind": "release",
         "created_at": alert["created_at"],
         "check_id": alert["check_id"],
         "helper_id": alert.get("helper_id"),
@@ -344,9 +348,16 @@ def public_alert(alert: dict, item: dict) -> dict:
     }
 
 
+def public_daily_alert(alert: dict) -> dict:
+    return {"alert_id": alert["alert_id"], "kind": "daily", "created_at": alert["created_at"],
+            "date": alert.get("date"), "seen": bool(alert.get("seen"))}
+
+
 def list_alerts(event, reply, store, session) -> dict:
     pairs = refresh_released(store)
     alerts = [public_alert(a, c) for a, c in pairs]
+    alerts += [public_daily_alert(a) for a in store.list_alerts() if a.get("kind") == "daily"]
+    alerts.sort(key=lambda a: a["created_at"], reverse=True)
     return reply(200, {"alerts": alerts, "unseen": sum(1 for a in alerts if not a["seen"])})
 
 

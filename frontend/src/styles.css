@@ -250,3 +250,27 @@ button.danger { border-color: var(--red); color: var(--red); }
 .amount.kacha { color: var(--blue); }
 .kacha-line { color: var(--blue); margin: 0; }
 .placeholder { text-align: center; padding: 48px 0; }
+
+/* ===== Step 5: daily hisaab + audit (Staff tab) ===== */
+.day-picker { display: grid; grid-template-columns: var(--tap) 1fr var(--tap); gap: 8px; align-items: center; margin: 4px 0 8px; }
+.day-picker input { min-height: var(--tap); font: 400 20px var(--latin); color: var(--ink); background: var(--paper);
+  border: 2px solid var(--rule); border-radius: 2px; padding: 4px 8px; width: 100%; }
+.day-picker button { font-size: 28px; padding: 0; }
+.audit-line { margin: 0 0 8px; font-size: 17px; }
+.view-switch button { flex: 1; }
+.totals { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 8px 0 4px; }
+.total { display: grid; border-top: 3px solid currentColor; padding-top: 4px; }
+.total.ok { color: var(--green); }
+.total.kacha { color: var(--blue); }
+.total-label { font-size: 18px; }
+.total-amount { font-size: clamp(20px, 7vw, 44px); line-height: 1.2; white-space: nowrap; }
+.helper-block { margin-top: 20px; }
+.helper-title { font-size: 24px; margin: 0; color: var(--blue); }
+.summary { margin: 0; font-size: 18px; }
+.block-title { font-size: 19px; margin: 12px 0 4px; }
+.recon-block { margin-top: 16px; }
+.recon-block summary { min-height: var(--tap); display: flex; align-items: center; cursor: pointer; color: var(--blue); }
+.none { margin: 0; }
+.ledger-row.unpaid .amount { color: var(--red); }
+.seq { color: #5b6472; font-size: 14px; }
+.window-line { margin-top: 16px; }

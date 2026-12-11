@@ -13,6 +13,7 @@ from aws_cdk import (
     aws_lambda as lambda_,
     aws_logs as logs,
     aws_s3 as s3,
+    aws_scheduler as scheduler,
 )
 from constructs import Construct
 
@@ -28,6 +29,8 @@ class PaisaPakkaStack(Stack):
     def __init__(self, scope: Construct, construct_id: str, **kwargs) -> None:
         super().__init__(scope, construct_id, **kwargs)
         model_id = self.node.try_get_context("model_id") or DEFAULT_MODEL_ID
+        # Business day starts at this hour PKT (shops close late): used by the API and the daily schedule.
+        day_start = int(self.node.try_get_context("business_day_start_hour") or 4)
 
         # ---- data -------------------------------------------------------
         payments = ddb.TableV2(
@@ -72,6 +75,21 @@ class PaisaPakkaStack(Stack):
         alerts = ddb.TableV2(
             self, "Alerts",
             partition_key=ddb.Attribute(name="alert_id", type=ddb.AttributeType.STRING),
+            billing=ddb.Billing.on_demand(),
+            removal_policy=RemovalPolicy.RETAIN,
+        )
+
+        # audit chain head: ONE item {seq, head_hash}, advanced in the same transaction as each audit append
+        audit_chain = ddb.TableV2(
+            self, "AuditChain",
+            partition_key=ddb.Attribute(name="chain", type=ddb.AttributeType.STRING),
+            billing=ddb.Billing.on_demand(),
+            removal_policy=RemovalPolicy.RETAIN,
+        )
+        # daily reconciliation snapshots, one item per business day
+        recon_table = ddb.TableV2(
+            self, "Reconciliation",
+            partition_key=ddb.Attribute(name="date", type=ddb.AttributeType.STRING),
             billing=ddb.Billing.on_demand(),
             removal_policy=RemovalPolicy.RETAIN,
         )
@@ -126,6 +144,9 @@ class PaisaPakkaStack(Stack):
                 "USERS_TABLE": users.table_name,
                 "ALERTS_TABLE": alerts.table_name,
                 "TOKEN_SECRET_PARAM": TOKEN_SECRET_PARAM,
+                "AUDIT_CHAIN_TABLE": audit_chain.table_name,
+                "RECON_TABLE": recon_table.table_name,
+                "BUSINESS_DAY_START_HOUR": str(day_start),
             },
             log_group=logs.LogGroup(
                 self, "ApiLogs", retention=logs.RetentionDays.ONE_WEEK, removal_policy=RemovalPolicy.DESTROY),
@@ -164,8 +185,17 @@ class PaisaPakkaStack(Stack):
         ))
         # audit_log: append + read only. No UpdateItem/DeleteItem anywhere -> append-only by IAM.
         fn.add_to_role_policy(iam.PolicyStatement(
-            actions=["dynamodb:PutItem", "dynamodb:Query"],
+            actions=["dynamodb:PutItem", "dynamodb:Query", "dynamodb:Scan"],
             resources=[audit.table_arn, f"{audit.table_arn}/index/*"],
+        ))
+        # chain head: read + conditional advance (inside TransactWriteItems with the audit PutItem). No delete.
+        fn.add_to_role_policy(iam.PolicyStatement(
+            actions=["dynamodb:GetItem", "dynamodb:UpdateItem"],
+            resources=[audit_chain.table_arn],
+        ))
+        fn.add_to_role_policy(iam.PolicyStatement(
+            actions=["dynamodb:PutItem", "dynamodb:GetItem"],
+            resources=[recon_table.table_arn],
         ))
         fn.add_to_role_policy(iam.PolicyStatement(
             actions=["ssm:GetParameter"],
@@ -212,6 +242,9 @@ class PaisaPakkaStack(Stack):
             (apigw.HttpMethod.POST, "/alerts/seen"),
             (apigw.HttpMethod.GET, "/admin/sample-data"),
             (apigw.HttpMethod.POST, "/admin/sample-data/reset"),
+            (apigw.HttpMethod.GET, "/reconciliation"),
+            (apigw.HttpMethod.GET, "/audit"),
+            (apigw.HttpMethod.GET, "/audit/verify"),
         ]:
             api.add_routes(path=path, methods=[method], integration=integration)
 
@@ -219,6 +252,24 @@ class PaisaPakkaStack(Stack):
         stage = api.default_stage.node.default_child
         stage.default_route_settings = apigw.CfnStage.RouteSettingsProperty(
             throttling_burst_limit=20, throttling_rate_limit=10)
+
+        # ---- daily reconciliation at the business-day cutoff (EventBridge Scheduler, Asia/Karachi) ----
+        scheduler_role = iam.Role(self, "DailyReconRole",
+                                  assumed_by=iam.ServicePrincipal("scheduler.amazonaws.com"))
+        scheduler_role.add_to_policy(iam.PolicyStatement(actions=["lambda:InvokeFunction"],
+                                                         resources=[fn.function_arn]))
+        scheduler.CfnSchedule(
+            self, "DailyRecon",
+            description="Paisa Pakka: snapshot the business day that just ended + alert the owner",
+            schedule_expression=f"cron(1 {day_start} * * ? *)",
+            schedule_expression_timezone="Asia/Karachi",
+            flexible_time_window=scheduler.CfnSchedule.FlexibleTimeWindowProperty(mode="OFF"),
+            target=scheduler.CfnSchedule.TargetProperty(
+                arn=fn.function_arn, role_arn=scheduler_role.role_arn,
+                input='{"task": "daily_reconciliation"}',
+                retry_policy=scheduler.CfnSchedule.RetryPolicyProperty(maximum_retry_attempts=3),
+            ),
+        )
 
         CfnOutput(self, "ApiUrl", value=api.api_endpoint)
         CfnOutput(self, "AmplifyAppId", value=web.attr_app_id)
@@ -229,3 +280,4 @@ class PaisaPakkaStack(Stack):
         CfnOutput(self, "ScreenshotsBucket", value=screenshots.bucket_name)
         CfnOutput(self, "UsersTable", value=users.table_name)
         CfnOutput(self, "AlertsTable", value=alerts.table_name)
+        CfnOutput(self, "AuditChainTable", value=audit_chain.table_name)

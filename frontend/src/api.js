@@ -64,3 +64,10 @@ export const api = {
   sampleData: () => request("/admin/sample-data"),
   resetSample: () => post("/admin/sample-data/reset", { confirm: "RESET" }),
 };
+
+// Step 5 (owner)
+api.reconciliation = (date) => request(`/reconciliation?date=${encodeURIComponent(date)}`);
+api.auditVerify = () => request("/audit/verify");
+api.audit = (date, helper) =>
+  request(`/audit?date=${encodeURIComponent(date)}${helper ? `&helper=${encodeURIComponent(helper)}` : ""}`);
+api.checksOn = (day) => request(`/checks?day=${encodeURIComponent(day)}`);

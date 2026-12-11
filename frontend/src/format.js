@@ -18,8 +18,26 @@ export function marginTime(iso) {
   return { time, date };
 }
 
+const WALLETS = { jazzcash: "JazzCash", easypaisa: "Easypaisa", nayapay: "NayaPay", sadapay: "SadaPay", raast: "RAAST", bank: "Bank" };
 export function walletName(w) {
-  return w === "jazzcash" ? "JazzCash" : w === "easypaisa" ? "Easypaisa" : "Wallet";
+  return WALLETS[w] || "Wallet";
+}
+
+/** Business day (YYYY-MM-DD) a moment belongs to: the day starts at startHour:00 Pakistan time. */
+export function businessDate(startHour = 4, moment = new Date()) {
+  const shifted = new Date(moment.getTime() + (5 - startHour) * 3600_000); // PKT = UTC+5, no DST
+  return shifted.toISOString().slice(0, 10);
+}
+
+export function addDays(ymd, n) {
+  const d = new Date(`${ymd}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+
+/** "Fri 11 Dec" for a YYYY-MM-DD business date. */
+export function dayLabel(ymd) {
+  return new Date(`${ymd}T12:00:00Z`).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
 }
 
 /** "11 Dec, 14:32" in Pakistan time. */

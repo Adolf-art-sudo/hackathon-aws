@@ -6,7 +6,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from paisa import auth  # noqa: E402
+from datetime import datetime  # noqa: E402
+
+from paisa import audit_chain, auth  # noqa: E402
 
 auth._secret = b"test-only-token-secret"  # never touches SSM in tests
 
@@ -38,6 +40,8 @@ class FakeStore:
         self.checks: dict[str, dict] = {}
         self.users: dict[str, dict] = {}
         self.alerts: dict[str, dict] = {}
+        self.head = None  # audit chain head {"seq", "head_hash"}
+        self.snapshots: dict[str, dict] = {}
         self._lock = threading.Lock()  # stands in for DynamoDB's per-item conditional write atomicity
         self.claim_delay = claim_delay  # widen the read->write gap to provoke races in tests
 
@@ -50,8 +54,40 @@ class FakeStore:
     def list_payments(self, limit=200):
         return sorted(self.payments.values(), key=lambda i: i["received_at"], reverse=True)[:limit]
 
-    def append_audit(self, event, actor, details=None):
-        self.audit.append({"event": event, "actor": actor, "details": details or {}, "ts": f"2026-12-11T15:00:{len(self.audit):02d}+05:00"})
+    def append_audit(self, event, actor, details=None, ts=None):
+        with self._lock:  # stands in for the chain-head transaction
+            n = len(self.audit)
+            ts = ts or f"2026-12-11T15:{n // 60:02d}:{n % 60:02d}+05:00"
+            prev_seq = int(self.head["seq"]) if self.head else 0
+            prev_hash = self.head["head_hash"] if self.head else audit_chain.GENESIS
+            entry = audit_chain.seal({"day": ts[:10], "sk": f"{ts}#{n:08x}", "ts": ts, "event": event,
+                                      "actor": actor, "details": details or {}}, prev_seq, prev_hash)
+            self.audit.append(entry)
+            self.head = {"seq": entry["seq"], "head_hash": entry["hash"]}
+            return entry
+
+    def audit_entries(self):
+        return [dict(e) for e in self.audit]
+
+    def audit_head(self):
+        return dict(self.head) if self.head else None
+
+    def audit_for_days(self, days):
+        return [dict(e) for e in self.audit if e["day"] in days]
+
+    def checks_between(self, start, end):
+        return sorted((dict(c) for c in self.checks.values()
+                       if start <= datetime.fromisoformat(c["created_at"]) < end),
+                      key=lambda c: c["created_at"], reverse=True)
+
+    def checks_with_verdict(self, verdict):
+        return [dict(c) for c in self.checks.values() if c["verdict"] == verdict]
+
+    def put_recon_snapshot(self, item):
+        self.snapshots[item["date"]] = dict(item)
+
+    def get_recon_snapshot(self, date):
+        return self.snapshots.get(date)
 
     def last_event_time(self, event):
         times = [a["ts"] for a in self.audit if a["event"] == event]
@@ -144,7 +180,9 @@ class FakeStore:
 
     # alerts
     def put_alert(self, item):
-        assert item["alert_id"] not in self.alerts
+        if item["alert_id"] in self.alerts:
+            from botocore.exceptions import ClientError
+            raise ClientError({"Error": {"Code": "ConditionalCheckFailedException"}}, "PutItem")
         self.alerts[item["alert_id"]] = dict(item)
 
     def list_alerts(self):
