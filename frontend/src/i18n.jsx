@@ -32,6 +32,7 @@ const S = {
   added: { roman: "{n} nayi payment", ur: "{n} نئی پیمنٹ", en: "{n} new" },
   duplicates: { roman: "{n} pehle se thi", ur: "{n} پہلے سے تھی", en: "{n} already in list" },
   ignored: { roman: "{n} payment SMS nahi tha", ur: "{n} پیمنٹ ایس ایم ایس نہیں تھا", en: "{n} not a payment SMS" },
+  credited: { roman: "{n} kacha se pakka hui", ur: "{n} کچے سے پکی ہوئی", en: "{n} now credited" },
   unreadable: { roman: "{n} parhi nahi gayi", ur: "{n} پڑھی نہیں گئی", en: "{n} could not be read" },
   nothingFound: { roman: "Koi payment nahi mili", ur: "کوئی پیمنٹ نہیں ملی", en: "No payments found" },
   error: {
@@ -88,6 +89,11 @@ const S = {
     ur: "ابھی پیسے نہیں آئے — تھوڑا انتظار کریں",
     en: "Payment not received yet — please wait a little",
   },
+  NOT_YET_PENDING: {
+    roman: "Paisay raste mein hain — abhi pakka nahi",
+    ur: "پیسے راستے میں ہیں — ابھی پکے نہیں",
+    en: "Money is on the way — not confirmed yet",
+  },
   NOT_FOUND: { roman: "Paisay nahi mile — maalik ko batayein", ur: "پیسے نہیں ملے — مالک کو بتائیں", en: "Payment not found — tell the owner" },
   PROBABLE: { roman: "Shayad sahi hai — maalik confirm karein", ur: "شاید درست ہے — مالک تصدیق کرے", en: "Probably correct — owner must confirm" },
   NOT_PAYMENT: {
@@ -98,6 +104,85 @@ const S = {
   stampPakka: { roman: "PAKKA", ur: "پکا", en: "PAKKA" },
   stampRuko: { roman: "RUKO", ur: "رکیں", en: "RUKO" },
   stampIntezar: { roman: "INTEZAR", ur: "انتظار", en: "INTEZAR" },
+
+  // ---- login ----
+  loginTitle: { roman: "Aap kaun hain?", ur: "آپ کون ہیں؟", en: "Who are you?" },
+  roleOwner: { roman: "Maalik", ur: "مالک", en: "Owner" },
+  roleHelper: { roman: "Helper", ur: "ہیلپر", en: "Helper" },
+  pinPrompt: { roman: "{name} — apna PIN daalein", ur: "{name} — اپنا پن ڈالیں", en: "{name} — enter your PIN" },
+  pinLabel: { roman: "PIN", ur: "پن", en: "PIN" },
+  loginButton: { roman: "Andar jayein", ur: "اندر جائیں", en: "Log in" },
+  wrongPin: { roman: "PIN ghalat hai", ur: "پن غلط ہے", en: "Wrong PIN" },
+  locked: {
+    roman: "{n} dafa ghalat PIN — {m} minute baad koshish karein",
+    ur: "{n} دفعہ غلط پن — {m} منٹ بعد کوشش کریں",
+    en: "{n} wrong PINs — try again in {m} min",
+  },
+  back: { roman: "Wapas", ur: "واپس", en: "Back" },
+  deleteDigit: { roman: "Mitayein", ur: "مٹائیں", en: "Delete" },
+  logout: { roman: "Bahar niklein", ur: "باہر نکلیں", en: "Log out" },
+  loggedInAs: { roman: "{name}", ur: "{name}", en: "{name}" },
+
+  // ---- release without confirmation (helper) ----
+  releaseButton: { roman: "Customer ko jane diya", ur: "گاہک کو جانے دیا", en: "Let the customer go" },
+  releaseTitle: { roman: "Kyun jane diya?", ur: "کیوں جانے دیا؟", en: "Why did you let them go?" },
+  reason_rush: { roman: "Customer jaldi mein tha", ur: "گاہک جلدی میں تھا", en: "Customer was in a hurry" },
+  reason_regular: { roman: "Regular customer hai", ur: "پرانا گاہک ہے", en: "Regular customer" },
+  reason_owner_ok: { roman: "Maalik ne phone par haan kaha", ur: "مالک نے فون پر ہاں کہا", en: "Owner said yes on the phone" },
+  reason_other: { roman: "Kuch aur", ur: "کچھ اور", en: "Something else" },
+  reasonOtherLabel: { roman: "Wajah likhein", ur: "وجہ لکھیں", en: "Write the reason" },
+  releaseNote: {
+    roman: "Yeh wapas nahi hoga — maalik ko khabar jayegi",
+    ur: "یہ واپس نہیں ہوگا — مالک کو خبر جائے گی",
+    en: "This can't be undone — the owner will be told",
+  },
+  releaseSend: { roman: "Bhej dein", ur: "بھیج دیں", en: "Send" },
+  cancel: { roman: "Nahi", ur: "نہیں", en: "Cancel" },
+  releasedLine: {
+    roman: "Customer ko jane diya — maalik ko bata diya",
+    ur: "گاہک کو جانے دیا — مالک کو بتا دیا",
+    en: "Customer let go — owner informed",
+  },
+  releasedMark: { roman: "Jane diya", ur: "جانے دیا", en: "Let go" },
+
+  // ---- owner: placeholders ----
+  comingSoon: { roman: "Jald aa raha hai", ur: "جلد آ رہا ہے", en: "Coming soon" },
+
+  // ---- owner: kacha payments ----
+  kacha: { roman: "Kacha — raste mein", ur: "کچا — راستے میں", en: "Kacha — on the way" },
+  confirmPayment: { roman: "Aa gaye — pakka karein", ur: "آ گئے — پکا کریں", en: "Received — confirm" },
+  confirmSure: { roman: "Pakka? Haan, aa gaye", ur: "پکا؟ ہاں، آ گئے", en: "Sure? Yes, received" },
+
+  // ---- owner: staff tab ----
+  alertsTitle: { roman: "Bina tasdeeq jane diya", ur: "بغیر تصدیق جانے دیا", en: "Released without confirmation" },
+  noAlerts: { roman: "Koi alert nahi", ur: "کوئی الرٹ نہیں", en: "No alerts" },
+  newMark: { roman: "Naya", ur: "نیا", en: "New" },
+  alertBy: { roman: "{name} ne jane diya", ur: "{name} نے جانے دیا", en: "Let go by {name}" },
+  paidLater: { roman: "Baad mein aa gaye", ur: "بعد میں آ گئے", en: "Paid later" },
+  stillMissing: { roman: "Abhi tak nahi aaye", ur: "ابھی تک نہیں آئے", en: "Still not received" },
+  staffChecks: { roman: "Aaj ke checks", ur: "آج کے چیک", en: "Today's checks" },
+  allHelpers: { roman: "Sab", ur: "سب", en: "All" },
+  probableAsk: { roman: "Kya yeh payment sahi hai?", ur: "کیا یہ پیمنٹ درست ہے؟", en: "Is this payment right?" },
+  confirmBtn: { roman: "Haan, pakka", ur: "ہاں، پکا", en: "Yes, confirm" },
+  rejectBtn: { roman: "Nahi, ghalat", ur: "نہیں، غلط", en: "No, reject" },
+  decided_confirmed: { roman: "Maalik ne pakka kiya", ur: "مالک نے پکا کیا", en: "Confirmed by owner" },
+  decided_rejected: { roman: "Maalik ne mana kiya", ur: "مالک نے رد کیا", en: "Rejected by owner" },
+  actualAmount: { roman: "Asal: {y}", ur: "اصل: {y}", en: "Received: {y}" },
+  sampleTitle: { roman: "SAMPLE demo data", ur: "SAMPLE ڈیمو ڈیٹا", en: "SAMPLE demo data" },
+  sampleCounts: {
+    roman: "{p} payments · {c} checks · {a} alerts",
+    ur: "{p} پیمنٹ · {c} چیک · {a} الرٹ",
+    en: "{p} payments · {c} checks · {a} alerts",
+  },
+  sampleReset: { roman: "SAMPLE data mitayein", ur: "SAMPLE ڈیٹا مٹائیں", en: "Reset SAMPLE demo data" },
+  sampleSure: {
+    roman: "Pakka? Sirf SAMPLE data mitega, asli data nahi.",
+    ur: "پکا؟ صرف SAMPLE ڈیٹا مٹے گا، اصل ڈیٹا نہیں۔",
+    en: "Sure? Only SAMPLE data is deleted, never real data.",
+  },
+  sampleYes: { roman: "Haan, mitayein", ur: "ہاں، مٹائیں", en: "Yes, delete" },
+  sampleDone: { roman: "{n} cheezein mita di gayin", ur: "{n} چیزیں مٹا دی گئیں", en: "{n} items deleted" },
+  sampleNone: { roman: "Koi SAMPLE data nahi", ur: "کوئی SAMPLE ڈیٹا نہیں", en: "No SAMPLE data" },
 };
 
 export const LangContext = createContext("ur");

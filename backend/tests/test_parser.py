@@ -1,7 +1,7 @@
 """Parser tests.
 
-SAMPLE formats for now. When the owner's real (redacted) SMS arrive, add them
-to REAL_FORMATS below with their expected values; keep them redacted, the repo is public.
+SAMPLE (made-up) formats plus the owner's REAL formats, redacted by the owner (names, numbers and IDs
+replaced; wording and amounts exact). Keep everything redacted: the repo is public.
 """
 import pytest
 
@@ -14,14 +14,11 @@ EASY = ("Rs. 1,500.00 received from SANA KHAN (03451234567) in your Easypaisa ac
 
 SAMPLE_FORMATS = [
     (JAZZ, dict(txn_id="012345678901", amount=2500, received_at="2026-12-11T14:32:00+05:00",
-                sender_name="Ali Raza", sender_number="03001234567", wallet="jazzcash")),
+                sender_name="Ali Raza", sender_number="03001234567", wallet="jazzcash", status="unused")),
     (EASY, dict(txn_id="31234567890", amount=1500, received_at="2026-12-11T14:35:00+05:00",
-                sender_name="Sana Khan", sender_number="03451234567", wallet="easypaisa")),
+                sender_name="Sana Khan", sender_number="03451234567", wallet="easypaisa", status="unused")),
 ]
-REAL_FORMATS: list = []  # TODO: owner's real redacted SMS go here
-
-
-@pytest.mark.parametrize("sms,expected", SAMPLE_FORMATS + REAL_FORMATS)
+@pytest.mark.parametrize("sms,expected", SAMPLE_FORMATS)
 def test_known_formats(sms, expected):
     [p] = parser.parse_known(sms)
     assert p.to_dict() == expected
@@ -114,3 +111,47 @@ def test_parse_any_time(text, expected):
 ])
 def test_parse_amount(value, expected):
     assert parser.parse_amount(value) == expected
+
+
+# ---- Owner's REAL formats (redacted by the owner: names/numbers/IDs replaced; wording + amounts exact) ----
+REAL_OUT_1 = ("Dear ALI KHAN, an amount of Rs. 1460 has been successfully sent to BILAL AHMED of IBAN No: **1234 "
+              "on 2026-11-21 at 02:47:56. TID:496000000001 via RAAST")
+REAL_OUT_2 = ("Dear ALI KHAN, an amount of Rs. 200 has been successfully sent to USMAN TARIQ of IBAN No: **5678 "
+              "on 2026-11-20 at 22:41:40. TID:496000000002 via RAAST")
+REAL_PENDING = ("Rs 20,000.00 will be received within 30 minutes from KHAN TRADERS JazzCash A/C: 03001234567 "
+                "in your NAYAPAY A/C: 03007654321. TID: 708500000003")
+ARRIVED = "2026-12-11T21:30:00+05:00"
+
+
+@pytest.mark.parametrize("sms", [REAL_OUT_1, REAL_OUT_2])
+def test_real_outgoing_raast_is_ignored(sms):
+    assert parser.parse_known(sms) == []
+    assert parser.looks_like_payment(sms) is False  # never even sent to AI
+
+
+def test_real_pending_is_incoming_pending_not_received():
+    [p] = parser.parse_known(REAL_PENDING, ARRIVED)
+    assert p.to_dict() == dict(txn_id="708500000003", amount=20000, received_at=ARRIVED, sender_name="Khan Traders",
+                               sender_number="03001234567", wallet="nayapay", status="incoming_pending")
+
+
+def test_real_formats_pasted_together():
+    found = parser.parse_known("\n\n".join([REAL_OUT_1, REAL_PENDING, REAL_OUT_2]), ARRIVED)
+    assert [(p.txn_id, p.status) for p in found] == [("708500000003", "incoming_pending")]
+
+
+def test_sent_to_your_account_is_not_treated_as_outgoing():
+    assert parser.looks_like_payment("Rs 500 has been sent to your account by ALI. Ref 12345678 received") is True
+
+
+@pytest.mark.parametrize("wallet,expected", [("NAYAPAY", "nayapay"), ("SadaPay", "sadapay"), ("Raast", "raast"),
+                                             ("Meezan Bank", "bank"), ("JazzCash", "jazzcash"), (None, "unknown")])
+def test_wallet_agnostic(wallet, expected):
+    assert parser.normalize_wallet(wallet) == expected
+
+
+def test_ai_cannot_turn_will_be_received_into_received():
+    sms = "PKR 4,000 will be credited to your SadaPay shortly from AMIR. Ref 55554444"
+    raw = {"is_payment_received": True, "is_pending": False, "txn_id": "55554444", "amount": 4000}
+    p = parser.validate_ai_payment(raw, sms, ARRIVED)
+    assert p.status == "incoming_pending" and p.received_at == ARRIVED and p.wallet == "unknown"

@@ -28,7 +28,7 @@ function FeedBadge({ health }) {
 function ResultLine({ result }) {
   if (!result) return null;
   if (result.error) return <T k="error" as="p" className="result stop" role="alert" />;
-  const parts = ["added", "duplicates", "ignored", "unreadable"].filter((k) => result[k] > 0);
+  const parts = ["added", "credited", "duplicates", "ignored", "unreadable"].filter((k) => result[k] > 0);
   if (!parts.length) return <T k="nothingFound" as="p" className="result" role="status" />;
   return (
     <p className="result" role="status">
@@ -42,9 +42,35 @@ function ResultLine({ result }) {
   );
 }
 
-function LedgerRow({ p }) {
+/** Kacha ("will be received") payment: owner can mark it received by hand (logged server-side). */
+function ConfirmKacha({ id, onDone }) {
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  async function confirm() {
+    setBusy(true);
+    try {
+      await api.confirmPayment(id);
+    } finally {
+      setBusy(false);
+      onDone();
+    }
+  }
+  return asking ? (
+    <div className="row-actions">
+      <button type="button" className="primary" disabled={busy} onClick={confirm}><T k="confirmSure" /></button>
+      <button type="button" className="quiet" disabled={busy} onClick={() => setAsking(false)}><T k="cancel" /></button>
+    </div>
+  ) : (
+    <div className="row-actions">
+      <button type="button" onClick={() => setAsking(true)}><T k="confirmPayment" /></button>
+    </div>
+  );
+}
+
+function LedgerRow({ p, onChange }) {
   const { time, date } = marginTime(p.received_at);
   const meta = [p.sender_name, p.sender_number, walletName(p.wallet), p.txn_ref].filter(Boolean).join(" · ");
+  const kacha = p.status === "incoming_pending";
   return (
     <li className="ledger-row">
       <div className="margin num">
@@ -52,9 +78,15 @@ function LedgerRow({ p }) {
         {date && <small>{date}</small>}
       </div>
       <div className="entry">
-        <div className="amount num">{rs(p.amount)}</div>
-        <div className="meta num">{meta}</div>
+        <div className={`amount num${kacha ? " kacha" : ""}`}>{rs(p.amount)}</div>
+        <div className="meta num">{meta}{p.sample && <span className="sample-tag"> SAMPLE</span>}</div>
         {p.status === "used" && <T k="used" className="meta used" />}
+        {kacha && (
+          <>
+            <p className="meta kacha-line"><span aria-hidden="true">⏳ </span><T k="kacha" /></p>
+            {p.confirm_id && <ConfirmKacha id={p.confirm_id} onDone={onChange} />}
+          </>
+        )}
       </div>
     </li>
   );
@@ -156,7 +188,7 @@ export default function PaymentsInbox() {
       {payments && payments.length > 0 && (
         <ul className="ledger" aria-label={ts("inboxTitle", lang)}>
           {payments.map((p) => (
-            <LedgerRow key={p.txn_ref + p.received_at} p={p} />
+            <LedgerRow key={p.txn_ref + p.received_at} p={p} onChange={refresh} />
           ))}
         </ul>
       )}

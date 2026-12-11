@@ -4,6 +4,7 @@ Rules (docs/SPEC.md):
 - txn found + unused + same amount        -> PAKKA (claimed with a conditional update; lost race -> ALREADY_USED)
 - txn found + different amount            -> AMOUNT_MISMATCH
 - txn found + already used                -> ALREADY_USED (with when)
+- txn found but only "will be received"   -> NOT_YET with detail.pending (never PAKKA until credited or owner-confirmed)
 - txn not found, screenshot recent        -> NOT_YET (re-checked until recheck_until)
 - txn not found, not recent / window over -> NOT_FOUND
 - txn unreadable: unused payment with same amount, time within ±15 min, similar sender -> PROBABLE (never claimed)
@@ -27,6 +28,7 @@ NOT_PAYMENT = "NOT_PAYMENT"
 
 RECENT_WINDOW = timedelta(minutes=10)
 RECHECK_WINDOW = timedelta(minutes=5)
+PENDING_RECHECK_WINDOW = timedelta(minutes=35)  # "will be received within 30 minutes" + margin
 PROBABLE_WINDOW = timedelta(minutes=15)
 
 
@@ -146,6 +148,9 @@ def match(store, ex: Extracted, check_id: str, created_at: datetime, now: dateti
             return Result(PROBABLE, ex.txn_id, {"actual_amount": actual})
         if ex.amount != actual:
             return Result(AMOUNT_MISMATCH, ex.txn_id, {"actual_amount": actual, "screenshot_amount": ex.amount})
+        if p.get("status") == "incoming_pending":
+            # Kacha: announced, not credited. Never claimable (claim_payment requires status "unused").
+            return Result(NOT_YET, ex.txn_id, {"pending": True, "actual_amount": actual})
         if p.get("status") != "used" and store.claim_payment(ex.txn_id, check_id, now.isoformat(timespec="seconds")):
             return Result(PAKKA, ex.txn_id, {"actual_amount": actual})
         # Already used, or we lost the race between read and write. If THIS check holds the claim
@@ -158,13 +163,23 @@ def match(store, ex: Extracted, check_id: str, created_at: datetime, now: dateti
     return _fallback(store, ex, created_at) or _not_found_yet(ex, created_at, now)
 
 
+def _window(result: Result) -> timedelta:
+    return PENDING_RECHECK_WINDOW if result.detail.get("pending") else RECHECK_WINDOW
+
+
 def recheck_until(result: Result, created_at: datetime) -> str | None:
-    return (created_at + RECHECK_WINDOW).isoformat(timespec="seconds") if result.verdict == NOT_YET else None
+    return (created_at + _window(result)).isoformat(timespec="seconds") if result.verdict == NOT_YET else None
+
+
+WAITING = (NOT_YET, NOT_FOUND, PROBABLE)  # verdicts a helper may release the customer on
 
 
 def rematch(store, check: dict, now: datetime) -> Result | None:
-    """For GET /checks/{id}: re-run matching on a NOT_YET check. Returns a new Result if it changed."""
-    if check.get("verdict") != NOT_YET:
+    """Re-run matching on a NOT_YET check, or on a *released* NOT_FOUND check (the customer already left, so
+    the payment may still arrive later: "baad mein aa gaye"). Returns a new Result if it changed."""
+    verdict = check.get("verdict")
+    late = bool(check.get("released")) and verdict == NOT_FOUND
+    if verdict != NOT_YET and not late:
         return None
     stored = dict(check["extracted"])
     if stored.get("amount") is not None:
@@ -172,6 +187,14 @@ def rematch(store, check: dict, now: datetime) -> Result | None:
     ex = Extracted(**stored)
     created_at = datetime.fromisoformat(check["created_at"])
     result = match(store, ex, check["check_id"], created_at, now)
+    if late:
+        if result.verdict in (NOT_YET, NOT_FOUND) and not result.detail.get("pending"):
+            return None
+        return result
+    if result.detail.get("pending"):
+        # Still "on the way": stays NOT_YET (never NOT_FOUND, never PAKKA) until credited or owner-confirmed.
+        was_pending = bool((check.get("detail") or {}).get("pending"))
+        return None if was_pending else result
     if result.verdict in (NOT_YET, NOT_FOUND):
         until = _dt(check.get("recheck_until")) or created_at + RECHECK_WINDOW
         result = Result(NOT_YET) if now < until else Result(NOT_FOUND)

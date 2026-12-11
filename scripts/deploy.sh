@@ -17,13 +17,20 @@ ACCOUNT="$("${AWS[@]}" sts get-caller-identity --query Account --output text)"
 export CDK_DEFAULT_ACCOUNT="$ACCOUNT" CDK_DEFAULT_REGION="$REGION"
 echo "==> Project account $ACCOUNT, Region $REGION"
 
-# 1) Ingest secret: generated once, stored only in SSM (SecureString, standard tier = free). Never committed.
-if ! "${AWS[@]}" ssm get-parameter --name "$PARAM" >/dev/null 2>&1; then
-  echo "==> Creating ingest token in SSM $PARAM"
-  TOKEN="$("$PY" -c 'import secrets; print(secrets.token_urlsafe(32))')"
-  "${AWS[@]}" ssm put-parameter --name "$PARAM" --type SecureString --value "$TOKEN" --no-overwrite >/dev/null
-  unset TOKEN
-fi
+# 1) Secrets: generated once, stored only in SSM (SecureString, standard tier = free). Never committed,
+#    never printed. ensure_secret NAME PYTHON_EXPR
+ensure_secret() {
+  if ! "${AWS[@]}" ssm get-parameter --name "$1" >/dev/null 2>&1; then
+    echo "==> Creating SSM SecureString $1"
+    local VALUE; VALUE="$("$PY" -c "import secrets; print($2)")"
+    "${AWS[@]}" ssm put-parameter --name "$1" --type SecureString --value="$VALUE" --no-overwrite >/dev/null
+  fi
+}
+ensure_secret "$PARAM" "secrets.token_urlsafe(32)"                       # SMS ingest token
+ensure_secret "/paisa-pakka/token-secret" "secrets.token_urlsafe(48)"    # HMAC key for login tokens
+for U in owner bilal usman; do                                           # 6-digit login PINs
+  ensure_secret "/paisa-pakka/pins/$U" "f'{secrets.randbelow(10**6):06d}'"
+done
 
 # 2) Backend tests must pass before deploying.
 (cd "$ROOT/backend" && "$PY" -m pytest -q)
@@ -39,6 +46,10 @@ npx cdk deploy PaisaPakka --profile "$PROFILE" --require-approval never --output
 
 out() { "$PY" -c "import json,sys; print(json.load(open('cdk.out/outputs.json'))['PaisaPakka']['$1'])"; }
 API_URL="$(out ApiUrl)"; APP_ID="$(out AmplifyAppId)"; WEB_URL="$(out WebUrl)"
+
+# Seed/refresh users from the SSM PINs (stores PBKDF2 hashes only; PINs never leave SSM + this process).
+USERS_TABLE="$(out UsersTable)"
+(cd "$ROOT" && AWS_PROFILE="$PROFILE" AWS_REGION="$REGION" "$PY" scripts/seed_users.py "$USERS_TABLE")
 
 # 4) Frontend build + manual Amplify deployment (zip upload, no repo connection).
 cd "$ROOT/frontend"
@@ -68,4 +79,5 @@ unset TOKEN
 echo "==> API:  $API_URL"
 echo "==> Web:  $WEB_URL"
 echo "==> Ingest URL (secret) saved in .secrets/ingest-url.txt"
+echo "==> Login: owner $WEB_URL/login   helper $WEB_URL/helper   (PINs: SSM /paisa-pakka/pins/*)"
 [ "$STATUS" = "SUCCEED" ]

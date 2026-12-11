@@ -46,6 +46,7 @@ Pakistani khata register + rubber stamp.
 | AMOUNT_MISMATCH | red ⚠ | RUKO / رکیں | "Raqam ghalat hai — screenshot Rs X, asal Rs Y" | "رقم غلط ہے — اسکرین شاٹ میں Rs X، اصل میں Rs Y" | "Amount doesn't match — screenshot Rs X, received Rs Y" |
 | ALREADY_USED | red ⚠ | RUKO / رکیں | "Yeh raseed pehle istemal ho chuki — &lt;date time&gt;" | "یہ رسید پہلے استعمال ہو چکی ہے — &lt;date time&gt;" | "This receipt was already used — &lt;date time&gt;" |
 | NOT_YET | amber ⏳ | INTEZAR / انتظار | "Abhi paisay nahi aaye — thora intezar karein" + countdown ring (shows remaining time of the 5-minute recheck) | "ابھی پیسے نہیں آئے — تھوڑا انتظار کریں" | "Payment not received yet — please wait a little" |
+| NOT_YET (money announced, not credited: "will be received" SMS) | amber ⏳ | INTEZAR / انتظار | "Paisay raste mein hain — abhi pakka nahi" (no countdown ring: no fixed deadline; keeps checking) | "پیسے راستے میں ہیں — ابھی پکے نہیں" | "Money is on the way — not confirmed yet" |
 | NOT_FOUND | red ✕ | RUKO / رکیں | "Paisay nahi mile — maalik ko batayein" | "پیسے نہیں ملے — مالک کو بتائیں" | "Payment not found — tell the owner" |
 | PROBABLE | amber ? | INTEZAR / انتظار | "Shayad sahi hai — maalik confirm karein" | "شاید درست ہے — مالک تصدیق کرے" | "Probably correct — owner must confirm" |
 | NOT_PAYMENT (not a verdict) | amber ? line, **no stamp** | — | "Yeh payment ka screenshot nahi hai" | "یہ پیمنٹ کا اسکرین شاٹ نہیں ہے" | "This is not a payment screenshot" |

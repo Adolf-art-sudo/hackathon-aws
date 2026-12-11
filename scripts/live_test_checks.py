@@ -20,8 +20,25 @@ ROOT = Path(__file__).resolve().parents[1]
 PKT = timezone(timedelta(hours=5))
 OUT = json.loads((ROOT / "infra/cdk.out/outputs.json").read_text())["PaisaPakka"]
 API = OUT["ApiUrl"]
-payments = boto3.Session(profile_name=os.environ.get("AWS_PROFILE", "haffi-dev"),
-                         region_name="ap-southeast-2").resource("dynamodb").Table(OUT["PaymentsTable"])
+AWS = boto3.Session(profile_name=os.environ.get("AWS_PROFILE", "haffi-dev"), region_name="ap-southeast-2")
+payments = AWS.resource("dynamodb").Table(OUT["PaymentsTable"])
+
+
+def login(user_id: str) -> dict:
+    """Log in with the PIN from SSM (never printed). Returns the /auth/login response."""
+    pin = AWS.client("ssm").get_parameter(Name=f"/paisa-pakka/pins/{user_id}", WithDecryption=True)["Parameter"]["Value"]
+    r = requests.post(f"{API}/auth/login", json={"user_id": user_id, "pin": pin}, timeout=20)
+    r.raise_for_status()
+    return r.json()
+
+
+def session_for(user_id: str) -> requests.Session:
+    s = requests.Session()
+    s.headers["authorization"] = f"Bearer {login(user_id)['token']}"
+    return s
+
+
+HELPER = None  # requests.Session logged in as the SAMPLE helper Bilal (set in main)
 
 
 def seed(txn_id, amount, minutes_ago=1, name="Imran Saleem", number="03015550101"):
@@ -29,13 +46,20 @@ def seed(txn_id, amount, minutes_ago=1, name="Imran Saleem", number="03015550101
         "txn_id": txn_id, "amount": amount,
         "received_at": (datetime.now(PKT) - timedelta(minutes=minutes_ago)).replace(microsecond=0).isoformat(),
         "sender_name": name, "sender_number": number, "wallet": "unknown",
-        "raw_sms": "SAMPLE seeded payment (DemoPay test)", "source": "sample_seed", "status": "unused",
+        "raw_sms": "SAMPLE seeded payment (DemoPay test)", "source": "sample_seed", "status": "unused", "sample": True,
         "claimed_by_check_id": None, "created_at": datetime.now(PKT).replace(microsecond=0).isoformat(),
     })
 
 
+def _h() -> requests.Session:
+    global HELPER
+    if HELPER is None:
+        HELPER = session_for("bilal")
+    return HELPER
+
+
 def upload(path: Path) -> str:
-    target = requests.post(f"{API}/checks/upload-url", json={}, timeout=20).json()
+    target = _h().post(f"{API}/checks/upload-url", json={}, timeout=20).json()
     assert path.suffix == ".jpg", path
     body = path.read_bytes()
     r = requests.post(target["url"], data=target["fields"], files={"file": ("s.jpg", body, "image/jpeg")}, timeout=30)
@@ -46,7 +70,7 @@ def upload(path: Path) -> str:
 
 def check(key):
     t0 = time.monotonic()
-    r = requests.post(f"{API}/checks", json={"s3_key": key}, timeout=40)
+    r = _h().post(f"{API}/checks", json={"s3_key": key}, timeout=40)
     return r.status_code, r.json(), time.monotonic() - t0
 
 
@@ -94,7 +118,7 @@ def main():
     _, b, s = check(upload(p))
     record("payment not arrived yet", "NOT_YET", b["verdict"], s, f"recheck_until={b['recheck_until']}")
     seed(t["txn_id"], t["amount"])
-    r = requests.get(f"{API}/checks/{b['check_id']}", timeout=20).json()
+    r = _h().get(f"{API}/checks/{b['check_id']}", timeout=20).json()
     record("re-check after SMS arrives", "PAKKA", r["verdict"], 0)
 
     # Old screenshot with unknown ref -> NOT_FOUND
@@ -117,9 +141,9 @@ def main():
     record("promo screen", "NOT_PAYMENT", b["verdict"], s)
 
     # Today's list + validation
-    lst = requests.get(f"{API}/checks", timeout=20).json()["checks"]
+    lst = _h().get(f"{API}/checks", timeout=20).json()["checks"]
     record("today's list has checks", "yes", "yes" if len(lst) >= 9 else f"no({len(lst)})", 0)
-    code = requests.post(f"{API}/checks", json={"s3_key": "../../etc/passwd"}, timeout=20).status_code
+    code = _h().post(f"{API}/checks", json={"s3_key": "../../etc/passwd"}, timeout=20).status_code
     record("rejects foreign s3 key", "400", str(code), 0)
 
     print(f"\n{sum(results)}/{len(results)} passed  (receipts in {tmp})")

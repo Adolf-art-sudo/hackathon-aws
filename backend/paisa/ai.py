@@ -34,7 +34,7 @@ PAYMENT_PROPS = {
     "received_at": {"type": "string", "description": "ISO 8601 date-time, Pakistan time (+05:00)."},
     "sender_name": {"type": "string"},
     "sender_number": {"type": "string"},
-    "wallet": {"type": "string", "enum": ["jazzcash", "easypaisa", "unknown"]},
+    "wallet": {"type": "string", "description": "Wallet or bank the money arrives in (e.g. NayaPay, SadaPay, JazzCash, Easypaisa, a bank via RAAST)."},
 }
 
 SMS_TOOL = {
@@ -44,7 +44,9 @@ SMS_TOOL = {
         "type": "object",
         "properties": {
             "is_payment_received": {"type": "boolean",
-                                    "description": "True only if money was RECEIVED into this wallet."},
+                                    "description": "True if money is coming INTO this account (received, credited, or announced as incoming). False for money sent/debited, OTPs, promotions, bills."},
+            "is_pending": {"type": "boolean",
+                           "description": "True if the SMS says the money WILL be received / is on its way / pending, i.e. not credited yet."},
             **PAYMENT_PROPS,
         },
         "required": ["is_payment_received"],
@@ -67,8 +69,9 @@ HISTORY_TOOL = {
 }
 
 SMS_PROMPT = (
-    "Read this Pakistani mobile-wallet SMS and call record_sms. Set is_payment_received=false for "
-    "sent money, OTPs, promotions or bills. Copy numbers exactly; never guess or invent values.\n\nSMS:\n"
+    "Read this Pakistani bank/wallet SMS and call record_sms. Set is_payment_received=false for "
+    "sent money, OTPs, promotions or bills. 'Will be received' is NOT received: set is_pending=true. "
+    "Copy numbers exactly; never guess or invent values. Omit received_at if the SMS shows no time.\n\nSMS:\n"
 )
 
 HISTORY_PROMPT = (

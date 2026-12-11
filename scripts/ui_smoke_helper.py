@@ -13,7 +13,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from live_test_checks import OUT, seed  # noqa: E402
+from live_test_checks import OUT, login, seed  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 WEB = OUT["WebUrl"] + "/helper"
@@ -28,13 +28,17 @@ def main():
     T = {n.split(".")[0]: (tmp / n, t) for n, t in truth.items()}
     ok = True
 
+    auth = login("bilal")  # SAMPLE helper; PIN read from SSM, token kept in memory only
+    session_js = json.dumps(json.dumps({"token": auth["token"], "exp": auth["exp"], **auth["user"]}))
+
     with sync_playwright() as p:
         b = p.chromium.launch(channel="msedge")
 
         def page_in(lang):
             ctx = b.new_context(viewport={"width": 360, "height": 780}, device_scale_factor=2, is_mobile=True,
                                 has_touch=True)
-            ctx.add_init_script(f"localStorage.setItem('pp.helper.lang','{lang}')")
+            ctx.add_init_script(f"localStorage.setItem('pp.helper.lang','{lang}');"
+                                f"localStorage.setItem('pp.session', {session_js})")
             pg = ctx.new_page()
             errors = []
             pg.on("pageerror", lambda e: errors.append(str(e)))

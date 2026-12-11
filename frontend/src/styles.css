@@ -199,3 +199,54 @@ button:disabled { cursor: default; color: #5b6472; border-color: #8a93a0; }
 .shoot-bar { position: fixed; inset: auto 0 0 0; padding: 8px 12px calc(8px + env(safe-area-inset-bottom)); background: var(--paper); border-top: 2px solid var(--rule); }
 .shoot { width: 100%; min-height: 64px; font-size: 22px; border-color: var(--blue); color: var(--blue); }
 .shoot .ur { font-size: 24px; }
+
+/* ===== Step 4: login, release, owner staff tab ===== */
+.login-page { padding-bottom: 32px; }
+.user-pick { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; width: 100%;
+  min-height: 72px; border: 0; border-radius: 0; text-align: start; padding: 8px 12px; }
+.user-name { font-size: 28px; }
+.pin-form { display: grid; gap: 12px; justify-items: center; }
+.pin-dots { display: flex; gap: 14px; padding: 8px 0; }
+.dot { width: 18px; height: 18px; border: 2px solid var(--blue); border-radius: 50%; }
+.dot.on { background: var(--blue); }
+.keypad { display: grid; grid-template-columns: repeat(3, minmax(72px, 1fr)); gap: 8px; width: min(340px, 100%); }
+.key { min-height: 64px; font-size: 28px; border-color: var(--rule); }
+.ok-key { font-size: 16px; padding: 4px; border-color: var(--blue); color: var(--blue); }
+.ok-key .ur { font-size: 17px; line-height: 1.7; }
+button.quiet { border-color: transparent; color: var(--blue); text-decoration: underline; text-underline-offset: 4px; }
+button.primary { border-color: var(--blue); color: var(--blue); }
+button.danger { border-color: var(--red); color: var(--red); }
+
+.whoami { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 24px;
+  padding-top: 8px; border-top: 1px solid var(--rule); color: var(--blue); }
+
+.release-btn { width: min(340px, 100%); border-color: var(--amber); color: var(--amber); margin-top: 4px; }
+.release-sheet { width: 100%; max-width: 420px; display: grid; gap: 8px; text-align: start;
+  border-top: 2px solid var(--amber); padding-top: 8px; }
+.release-sheet fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: 6px; }
+.release-sheet legend { font-size: 20px; margin-bottom: 4px; }
+.reason { text-align: start; border-color: var(--rule); }
+.reason[aria-pressed="true"] { border-color: var(--blue); color: var(--blue); }
+.reason[aria-pressed="true"]::before { content: "✓ "; }
+.release-sheet textarea { width: 100%; font: 400 18px/1.5 var(--latin); border: 2px solid var(--rule); border-radius: 2px;
+  padding: 8px; background: var(--paper); color: var(--ink); }
+.note { margin: 0; font-size: 16px; color: var(--blue); }
+.sheet-actions, .row-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 4px; }
+.row-actions p { flex-basis: 100%; margin: 0; }
+.released-line { color: var(--blue); font-size: 19px; }
+.released-mark { color: var(--amber); }
+
+.tab-icon { position: relative; }
+.badge { position: absolute; top: -6px; inset-inline-end: -14px; min-width: 22px; height: 22px; padding: 0 5px;
+  border-radius: 11px; background: var(--red); color: var(--paper); font-size: 14px; line-height: 22px; text-align: center; }
+.status-line { font-size: 17px; }
+.new-mark { margin-inline-start: 8px; font-size: 14px; color: var(--red); border: 1px solid var(--red); padding: 0 6px; border-radius: 2px; }
+.reason-text { color: var(--ink); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 8px; }
+.chips button { border-color: var(--rule); }
+.chips button[aria-pressed="true"] { border-color: var(--blue); color: var(--blue); }
+.sample-box { margin-top: 24px; display: grid; gap: 8px; justify-items: start; }
+.sample-tag { color: var(--amber); font-size: 14px; letter-spacing: 1px; }
+.amount.kacha { color: var(--blue); }
+.kacha-line { color: var(--blue); margin: 0; }
+.placeholder { text-align: center; padding: 48px 0; }

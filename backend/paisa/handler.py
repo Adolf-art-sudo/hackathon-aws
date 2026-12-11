@@ -1,4 +1,10 @@
-"""Single Lambda behind the HTTP API (payload format 2.0). Routes Feature 1 + 2 endpoints."""
+"""Single Lambda behind the HTTP API (payload format 2.0).
+
+Every route declares who may call it, and that is enforced HERE, server-side, before the route runs:
+  PUBLIC  - /auth/users, /auth/login, /sms/ingest (which checks its own ingest token)
+  HELPER  - upload/create/get/list/release checks (ownership checked in checks_api)
+  OWNER   - everything else
+"""
 from __future__ import annotations
 
 import base64
@@ -12,7 +18,7 @@ from datetime import datetime, timezone
 
 import boto3
 
-from . import ai, checks_api, service
+from . import ai, auth, checks_api, service
 from .masking import public_payment
 from .parser import PKT
 from .store import Store
@@ -71,19 +77,32 @@ def sms_ingest(event: dict) -> dict:
         return reply(400, {"error": "text required"})
     s = store()
     s.append_audit("SMS_INGEST", "forwarder", {"from": str(data.get("from") or "")[:40]})
-    return reply(200, service.ingest_sms_text(s, text, "forwarder", "forwarder", ai.parse_sms))
+    result = service.ingest_sms_text(s, text, "forwarder", "forwarder", ai.parse_sms)
+    _after_new_payments(result)
+    return reply(200, result)
 
 
-def sms_paste(event: dict) -> dict:
+def _after_new_payments(result: dict) -> None:
+    """New or newly credited payments may settle checks a helper already released ("baad mein aa gaye")."""
+    if result.get("added") or result.get("credited"):
+        try:
+            checks_api.refresh_released(store())
+        except Exception:  # never fail the ingest because of this; alerts re-check on view anyway
+            log.exception("refresh_released failed")
+
+
+def sms_paste(event: dict, session: dict) -> dict:
     text = str(read_json(event).get("text") or "")
     if not text.strip():
         return reply(400, {"error": "text required"})
     if len(text) > MAX_TEXT_CHARS:
         return reply(413, {"error": "text too long"})
-    return reply(200, service.ingest_sms_text(store(), text, "paste", "owner", ai.parse_sms))
+    result = service.ingest_sms_text(store(), text, "paste", session["sub"], ai.parse_sms)
+    _after_new_payments(result)
+    return reply(200, result)
 
 
-def import_history(event: dict) -> dict:
+def import_history(event: dict, session: dict) -> dict:
     data = read_json(event)
     fmt = IMAGE_FORMATS.get(str(data.get("media_type") or ""))
     if not fmt:
@@ -99,46 +118,105 @@ def import_history(event: dict) -> dict:
     except Exception:
         log.exception("history extraction failed")
         return reply(502, {"error": "could not read the screenshot, try a clearer one"})
-    return reply(200, {"rows_found": len(rows), **service.import_history(store(), rows, "owner")})
+    result = service.import_history(store(), rows, session["sub"])
+    _after_new_payments(result)
+    return reply(200, {"rows_found": len(rows), **result})
 
 
-def list_payments(event: dict) -> dict:
+def list_payments(event: dict, session: dict) -> dict:
     return reply(200, {"payments": [public_payment(i) for i in store().list_payments()]})
 
 
-def health(event: dict) -> dict:
+def health(event: dict, session: dict) -> dict:
     return reply(200, service.feed_health(store(), datetime.now(timezone.utc)))
 
 
+# ---- auth -------------------------------------------------------------------
+def list_users(event: dict) -> dict:
+    """Names for the login picker (no PIN data)."""
+    users = sorted(store().list_users(), key=lambda u: (u["role"] != "owner", u["name"]))
+    return reply(200, {"users": [auth.public_user(u) for u in users]})
+
+
+def login(event: dict) -> dict:
+    data = read_json(event)
+    try:
+        result = auth.login(store(), str(data.get("user_id") or ""), str(data.get("pin") or ""))
+    except auth.Locked as e:
+        return reply(423, {"error": "locked", "locked_until": e.until})
+    if result is None:
+        return reply(401, {"error": "wrong name or PIN"})
+    return reply(200, result)
+
+
+def me(event: dict, session: dict) -> dict:
+    return reply(200, {"user_id": session["sub"], "name": session["name"], "role": session["role"],
+                       "exp": session["exp"]})
+
+
+PUBLIC, HELPER, OWNER = "public", "helper", "owner"
+ALLOWED = {PUBLIC: None, HELPER: {"helper", "owner"}, OWNER: {"owner"}}
+
+S = store  # late-bound so tests can swap the store
 ROUTES = {
-    ("POST", "/sms/ingest"): sms_ingest,
-    ("POST", "/sms/paste"): sms_paste,
-    ("POST", "/payments/import-history"): import_history,
-    ("GET", "/payments"): list_payments,
-    ("GET", "/feed/health"): health,
-    ("POST", "/checks/upload-url"): lambda e: checks_api.upload_url(e, reply, read_json),
-    ("POST", "/checks"): lambda e: checks_api.create_check(e, reply, read_json, store()),
-    ("GET", "/checks"): lambda e: checks_api.list_checks(e, reply, store()),
+    ("GET", "/auth/users"): (PUBLIC, list_users),
+    ("POST", "/auth/login"): (PUBLIC, login),
+    ("POST", "/sms/ingest"): (PUBLIC, sms_ingest),  # own ingest token, no login
+    ("GET", "/auth/me"): (HELPER, me),
+    ("POST", "/checks/upload-url"): (HELPER, lambda e, s: checks_api.upload_url(e, reply, read_json, s)),
+    ("POST", "/checks"): (HELPER, lambda e, s: checks_api.create_check(e, reply, read_json, S(), s)),
+    ("GET", "/checks"): (HELPER, lambda e, s: checks_api.list_checks(e, reply, S(), s)),
+    ("POST", "/sms/paste"): (OWNER, sms_paste),
+    ("POST", "/payments/import-history"): (OWNER, import_history),
+    ("GET", "/payments"): (OWNER, list_payments),
+    ("GET", "/feed/health"): (OWNER, health),
+    ("GET", "/alerts"): (OWNER, lambda e, s: checks_api.list_alerts(e, reply, S(), s)),
+    ("POST", "/alerts/seen"): (OWNER, lambda e, s: checks_api.mark_alerts_seen(e, reply, read_json, S(), s)),
+    ("GET", "/admin/sample-data"): (OWNER, lambda e, s: checks_api.sample_summary(e, reply, S(), s)),
+    ("POST", "/admin/sample-data/reset"): (OWNER, lambda e, s: checks_api.reset_sample(e, reply, read_json, S(), s)),
 }
-CHECK_PATH = re.compile(r"^/checks/([^/]+)$")
+# Parameterised routes: (method, regex) -> (access, fn(event, session, id))
+PATTERNS = [
+    ("GET", re.compile(r"^/checks/([^/]+)$"), HELPER,
+     lambda e, s, i: checks_api.get_check(e, reply, S(), i, s)),
+    ("POST", re.compile(r"^/checks/([^/]+)/release$"), HELPER,
+     lambda e, s, i: checks_api.release_check(e, reply, read_json, S(), i, s)),
+    ("POST", re.compile(r"^/checks/([^/]+)/decision$"), OWNER,
+     lambda e, s, i: checks_api.decide_probable(e, reply, read_json, S(), i, s)),
+    ("POST", re.compile(r"^/payments/([^/]+)/confirm$"), OWNER,
+     lambda e, s, i: checks_api.confirm_pending(e, reply, S(), i, s)),
+]
 
 
 def resolve(method: str, path: str):
-    route = ROUTES.get((method, path))
-    if route is None and method == "GET":
-        m = CHECK_PATH.match(path or "")
-        if m and m.group(1) != "upload-url":
-            return lambda e: checks_api.get_check(e, reply, store(), m.group(1))
-    return route
+    """Returns (access, handler(event, session)) or None."""
+    if (method, path) in ROUTES:
+        access, fn = ROUTES[(method, path)]
+        return access, fn
+    for m, rx, access, fn in PATTERNS:
+        match = rx.match(path or "") if m == method else None
+        if match:
+            return access, (lambda e, s, _fn=fn, _id=match.group(1): _fn(e, s, _id))
+    return None
 
 
 def main(event: dict, context=None) -> dict:
     http = event.get("requestContext", {}).get("http", {})
-    route = resolve(http.get("method"), event.get("rawPath"))
-    if route is None:
+    found = resolve(http.get("method"), event.get("rawPath"))
+    if found is None:
         return reply(404, {"error": "not found"})
+    access, route = found
     try:
-        return route(event)
+        if access == PUBLIC:
+            return route(event)
+        session = auth.session_from_event(event)
+        if session is None:
+            return reply(401, {"error": "login required"})
+        if session["role"] not in ALLOWED[access]:
+            store().append_audit("ACCESS_DENIED", session["sub"], {"path": event.get("rawPath"),
+                                                                   "method": http.get("method")})
+            return reply(403, {"error": "forbidden"})
+        return route(event, session)
     except (json.JSONDecodeError, UnicodeDecodeError, ValueError) as e:
         log.info("bad request: %s", e)
         return reply(400, {"error": "invalid request body"})

@@ -1,9 +1,32 @@
+import json
 import sys
 import threading
 import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from paisa import auth  # noqa: E402
+
+auth._secret = b"test-only-token-secret"  # never touches SSM in tests
+
+USERS = {
+    "owner": {"user_id": "owner", "name": "Maalik", "role": "owner"},
+    "bilal": {"user_id": "bilal", "name": "Bilal", "role": "helper"},
+    "usman": {"user_id": "usman", "name": "Usman", "role": "helper"},
+}
+
+
+def bearer(user_id="owner") -> dict:
+    token, _ = auth.make_token(USERS[user_id])
+    return {"authorization": f"Bearer {token}"}
+
+
+def http(method, path, body=None, qs=None, user="owner", headers=None):
+    """API Gateway v2 event. user=None sends no Authorization header."""
+    return {"requestContext": {"http": {"method": method}}, "rawPath": path, "queryStringParameters": qs,
+            "headers": headers if headers is not None else (bearer(user) if user else {}),
+            "body": json.dumps(body) if body is not None else None}
 
 
 class FakeStore:
@@ -13,6 +36,8 @@ class FakeStore:
         self.payments: dict[str, dict] = {}
         self.audit: list[dict] = []
         self.checks: dict[str, dict] = {}
+        self.users: dict[str, dict] = {}
+        self.alerts: dict[str, dict] = {}
         self._lock = threading.Lock()  # stands in for DynamoDB's per-item conditional write atomicity
         self.claim_delay = claim_delay  # widen the read->write gap to provoke races in tests
 
@@ -31,6 +56,16 @@ class FakeStore:
     def last_event_time(self, event):
         times = [a["ts"] for a in self.audit if a["event"] == event]
         return max(times) if times else None
+
+    def promote_pending(self, txn_id, amount, at, source):
+        with self._lock:
+            p = self.payments.get(txn_id)
+            if not p or p["status"] != "incoming_pending":
+                return "no_pending"
+            if p["amount"] != amount:
+                return "amount_conflict"
+            p.update(status="unused", credited_at=at, credited_source=source)
+            return "promoted"
 
     def get_payment(self, txn_id):
         p = self.payments.get(txn_id)
@@ -56,14 +91,88 @@ class FakeStore:
         c = self.checks.get(check_id)
         return dict(c) if c else None
 
-    def update_check_verdict(self, check_id, verdict, matched_txn_id, detail, updated_at):
-        c = self.checks[check_id]
-        assert c["verdict"] == "NOT_YET"
-        c.update(verdict=verdict, matched_txn_id=matched_txn_id, detail=detail, updated_at=updated_at)
+    def update_check_verdict(self, check_id, verdict, matched_txn_id, detail, updated_at, prev="NOT_YET",
+                             sample=False):
+        from botocore.exceptions import ClientError
+        with self._lock:
+            c = self.checks[check_id]
+            if c["verdict"] != prev:
+                raise ClientError({"Error": {"Code": "ConditionalCheckFailedException"}}, "UpdateItem")
+            c.update(verdict=verdict, matched_txn_id=matched_txn_id, detail=detail, updated_at=updated_at)
+            if sample:
+                c["sample"] = True
+
+    def release_check(self, check_id, reason, released_by, at, helper_id):
+        with self._lock:
+            c = self.checks.get(check_id)
+            if (not c or c.get("released") or c["verdict"] not in ("NOT_YET", "NOT_FOUND", "PROBABLE")
+                    or (helper_id is not None and c.get("helper_id") != helper_id)):
+                return False
+            c.update(released=True, release_reason=reason, released_by=released_by, released_at=at)
+            return True
+
+    def confirm_pending_payment(self, txn_id, by, at):
+        with self._lock:
+            p = self.payments.get(txn_id)
+            if not p or p["status"] != "incoming_pending":
+                return False
+            p.update(status="unused", credited_at=at, credited_source=f"owner:{by}")
+            return True
+
+    # users
+    def get_user(self, user_id):
+        u = self.users.get(user_id)
+        return dict(u) if u else None
+
+    def list_users(self):
+        return [{k: u[k] for k in ("user_id", "name", "role")} for u in self.users.values()]
+
+    def reserve_login_attempt(self, user_id, now, max_failed):
+        with self._lock:
+            u = self.users.get(user_id)
+            if not u or u.get("locked_until", 0) > now or u.get("failed", 0) >= max_failed:
+                return None
+            u["failed"] = u.get("failed", 0) + 1
+            return u["failed"]
+
+    def reset_login_attempts(self, user_id):
+        self.users[user_id]["failed"] = 0
+        self.users[user_id].pop("locked_until", None)
+
+    def lock_user(self, user_id, until):
+        self.users[user_id].update(failed=0, locked_until=until)
+
+    # alerts
+    def put_alert(self, item):
+        assert item["alert_id"] not in self.alerts
+        self.alerts[item["alert_id"]] = dict(item)
+
+    def list_alerts(self):
+        return sorted((dict(a) for a in self.alerts.values()), key=lambda a: a["created_at"], reverse=True)
+
+    def mark_alert_seen(self, alert_id):
+        self.alerts[alert_id]["seen"] = True
+
+    # SAMPLE reset
+    SAMPLE_TABLES = {"payments": "txn_id", "checks": "check_id", "alerts": "alert_id"}
+
+    def list_sample(self, kind):
+        return [dict(i) for i in getattr(self, kind).values() if i.get("sample") is True]
+
+    def delete_sample(self, kind, key):
+        table = getattr(self, kind)
+        if table.get(key, {}).get("sample") is True:
+            del table[key]
+            return True
+        return False
 
     def list_checks(self, day, limit=200):
         return sorted((dict(c) for c in self.checks.values() if c["day"] == day),
                       key=lambda c: c["created_at"], reverse=True)[:limit]
+
+
+def add_user(store, user_id, pin, **kw):
+    store.users[user_id] = {**USERS[user_id], **auth.hash_pin(pin, iterations=1000), **kw}
 
 
 def make_payment(txn_id="77001234567", amount=2500, received_at="2026-12-11T14:00:00+05:00",

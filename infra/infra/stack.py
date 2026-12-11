@@ -18,6 +18,9 @@ from constructs import Construct
 
 BACKEND = Path(__file__).resolve().parents[2] / "backend"
 INGEST_TOKEN_PARAM = "/paisa-pakka/ingest-token"  # SecureString, created by scripts/deploy.sh
+TOKEN_SECRET_PARAM = "/paisa-pakka/token-secret"  # SecureString (HMAC key for login tokens), created by deploy.sh
+# PINs live in /paisa-pakka/pins/<user_id> (SecureString). Only the deploy script reads them, to seed the
+# users table with PBKDF2 hashes; the Lambda gets no access to them.
 DEFAULT_MODEL_ID = "apac.amazon.nova-lite-v1:0"
 
 
@@ -55,6 +58,21 @@ class PaisaPakkaStack(Stack):
                 partition_key=ddb.Attribute(name="day", type=ddb.AttributeType.STRING),
                 sort_key=ddb.Attribute(name="created_at", type=ddb.AttributeType.STRING),
             )],
+            removal_policy=RemovalPolicy.RETAIN,
+        )
+
+        # users: owner + helpers, PIN hashes + lockout counters (seeded by scripts/seed_users.py)
+        users = ddb.TableV2(
+            self, "Users",
+            partition_key=ddb.Attribute(name="user_id", type=ddb.AttributeType.STRING),
+            billing=ddb.Billing.on_demand(),
+            removal_policy=RemovalPolicy.RETAIN,
+        )
+        # alerts: "customer released without confirmation" notices for the owner
+        alerts = ddb.TableV2(
+            self, "Alerts",
+            partition_key=ddb.Attribute(name="alert_id", type=ddb.AttributeType.STRING),
+            billing=ddb.Billing.on_demand(),
             removal_policy=RemovalPolicy.RETAIN,
         )
 
@@ -105,24 +123,43 @@ class PaisaPakkaStack(Stack):
                 "INGEST_TOKEN_PARAM": INGEST_TOKEN_PARAM,
                 "CHECKS_TABLE": checks_table.table_name,
                 "SCREENSHOTS_BUCKET": screenshots.bucket_name,
+                "USERS_TABLE": users.table_name,
+                "ALERTS_TABLE": alerts.table_name,
+                "TOKEN_SECRET_PARAM": TOKEN_SECRET_PARAM,
             },
             log_group=logs.LogGroup(
                 self, "ApiLogs", retention=logs.RetentionDays.ONE_WEEK, removal_policy=RemovalPolicy.DESTROY),
         )
 
-        # payments: read, insert, and the conditional claim update. No DeleteItem.
+        # payments: read, insert, conditional claim/confirm updates.
         fn.add_to_role_policy(iam.PolicyStatement(
             actions=["dynamodb:PutItem", "dynamodb:GetItem", "dynamodb:Scan", "dynamodb:Query", "dynamodb:UpdateItem"],
             resources=[payments.table_arn],
         ))
-        # checks: create, read, verdict updates on re-check. No DeleteItem.
+        # checks: create, read, verdict/release updates.
         fn.add_to_role_policy(iam.PolicyStatement(
-            actions=["dynamodb:PutItem", "dynamodb:GetItem", "dynamodb:Query", "dynamodb:UpdateItem"],
+            actions=["dynamodb:PutItem", "dynamodb:GetItem", "dynamodb:Scan", "dynamodb:Query", "dynamodb:UpdateItem"],
             resources=[checks_table.table_arn, f"{checks_table.table_arn}/index/*"],
         ))
-        # screenshots: PutObject is needed to sign the browser's presigned POST; GetObject to read it.
+        # alerts: create, list, mark seen.
         fn.add_to_role_policy(iam.PolicyStatement(
-            actions=["s3:PutObject", "s3:GetObject"],
+            actions=["dynamodb:PutItem", "dynamodb:GetItem", "dynamodb:Scan", "dynamodb:UpdateItem"],
+            resources=[alerts.table_arn],
+        ))
+        # "Reset SAMPLE demo data" only: DeleteItem, allowed solely on items whose sample attribute the code
+        # checks in a condition (sample = true). audit_log never gets DeleteItem.
+        fn.add_to_role_policy(iam.PolicyStatement(
+            actions=["dynamodb:DeleteItem"],
+            resources=[payments.table_arn, checks_table.table_arn, alerts.table_arn],
+        ))
+        # users: read for login, conditional counter updates for lockout. No Put/Delete (seeded by deploy).
+        fn.add_to_role_policy(iam.PolicyStatement(
+            actions=["dynamodb:GetItem", "dynamodb:Scan", "dynamodb:UpdateItem"],
+            resources=[users.table_arn],
+        ))
+        # screenshots: PutObject to sign the presigned POST, GetObject to read, DeleteObject for the SAMPLE reset.
+        fn.add_to_role_policy(iam.PolicyStatement(
+            actions=["s3:PutObject", "s3:GetObject", "s3:DeleteObject"],
             resources=[screenshots.arn_for_objects("checks/*")],
         ))
         # audit_log: append + read only. No UpdateItem/DeleteItem anywhere -> append-only by IAM.
@@ -132,7 +169,8 @@ class PaisaPakkaStack(Stack):
         ))
         fn.add_to_role_policy(iam.PolicyStatement(
             actions=["ssm:GetParameter"],
-            resources=[self.format_arn(service="ssm", resource="parameter", resource_name=INGEST_TOKEN_PARAM.lstrip("/"))],
+            resources=[self.format_arn(service="ssm", resource="parameter", resource_name=p.lstrip("/"))
+                       for p in (INGEST_TOKEN_PARAM, TOKEN_SECRET_PARAM)],
         ))
         # Cross-region inference profiles (apac./au./global.) route to models in other Regions.
         fn.add_to_role_policy(iam.PolicyStatement(
@@ -149,7 +187,7 @@ class PaisaPakkaStack(Stack):
             cors_preflight=apigw.CorsPreflightOptions(
                 allow_origins=[web_origin, "http://localhost:5173"],
                 allow_methods=[apigw.CorsHttpMethod.GET, apigw.CorsHttpMethod.POST],
-                allow_headers=["content-type"],
+                allow_headers=["content-type", "authorization"],
                 max_age=Duration.hours(1),
             ),
         )
@@ -164,6 +202,16 @@ class PaisaPakkaStack(Stack):
             (apigw.HttpMethod.POST, "/checks"),
             (apigw.HttpMethod.GET, "/checks"),
             (apigw.HttpMethod.GET, "/checks/{id}"),
+            (apigw.HttpMethod.POST, "/checks/{id}/release"),
+            (apigw.HttpMethod.POST, "/checks/{id}/decision"),
+            (apigw.HttpMethod.POST, "/payments/{id}/confirm"),
+            (apigw.HttpMethod.GET, "/auth/users"),
+            (apigw.HttpMethod.POST, "/auth/login"),
+            (apigw.HttpMethod.GET, "/auth/me"),
+            (apigw.HttpMethod.GET, "/alerts"),
+            (apigw.HttpMethod.POST, "/alerts/seen"),
+            (apigw.HttpMethod.GET, "/admin/sample-data"),
+            (apigw.HttpMethod.POST, "/admin/sample-data/reset"),
         ]:
             api.add_routes(path=path, methods=[method], integration=integration)
 
@@ -179,3 +227,5 @@ class PaisaPakkaStack(Stack):
         CfnOutput(self, "AuditTable", value=audit.table_name)
         CfnOutput(self, "ChecksTable", value=checks_table.table_name)
         CfnOutput(self, "ScreenshotsBucket", value=screenshots.bucket_name)
+        CfnOutput(self, "UsersTable", value=users.table_name)
+        CfnOutput(self, "AlertsTable", value=alerts.table_name)

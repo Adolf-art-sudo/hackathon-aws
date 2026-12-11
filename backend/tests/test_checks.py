@@ -8,7 +8,7 @@ from threading import Barrier
 
 import pytest
 
-from conftest import FakeStore, make_payment
+from conftest import FakeStore, http, make_payment
 from paisa import checks, checks_api, handler
 from paisa.checks import Extracted
 from paisa.parser import PKT
@@ -202,7 +202,7 @@ class FakeS3:
         return {"url": "https://bucket.s3.ap-southeast-2.amazonaws.com/", "fields": {"key": Key, **Fields}}
 
 
-KEY = "checks/2026-12-11/" + "a" * 32 + ".jpg"
+KEY = "checks/2026-12-11/bilal/" + "a" * 32 + ".jpg"
 
 
 @pytest.fixture
@@ -216,15 +216,14 @@ def api(monkeypatch):
     return s
 
 
-def call(method, path, body=None, qs=None):
-    r = handler.main({"requestContext": {"http": {"method": method}}, "rawPath": path,
-                      "queryStringParameters": qs, "body": json.dumps(body) if body is not None else None})
+def call(method, path, body=None, qs=None, user="bilal"):
+    r = handler.main(http(method, path, body, qs, user))
     return r["statusCode"], json.loads(r["body"])
 
 
 def test_api_full_flow_and_reuse(api):
     code, up = call("POST", "/checks/upload-url")
-    assert code == 200 and up["s3_key"].startswith("checks/") and up["fields"]["Content-Type"] == "image/jpeg"
+    assert code == 200 and up["s3_key"].startswith("checks/") and "/bilal/" in up["s3_key"] and up["fields"]["Content-Type"] == "image/jpeg"
     code, first = call("POST", "/checks", {"s3_key": KEY})
     assert code == 200 and first["verdict"] == "PAKKA" and first["extracted"]["txn_id"] == TXN
     _, second = call("POST", "/checks", {"s3_key": KEY})
@@ -239,7 +238,8 @@ def test_api_full_flow_and_reuse(api):
 
 def test_api_rejects_foreign_keys_and_missing_uploads(api):
     assert call("POST", "/checks", {"s3_key": "../etc/passwd"})[0] == 400
-    assert call("POST", "/checks", {"s3_key": "checks/2026-12-11/" + "b" * 32 + ".jpg"})[0] == 404
+    assert call("POST", "/checks", {"s3_key": "checks/2026-12-11/bilal/" + "b" * 32 + ".jpg"})[0] == 404
+    assert call("POST", "/checks", {"s3_key": KEY}, user="usman")[0] == 403  # Bilal's upload, not Usman's
     assert call("GET", "/checks/not-an-id")[0] == 404
 
 
@@ -270,3 +270,28 @@ def test_txn_must_be_digit_heavy(txn, expected):
 def test_display_time_is_converted():
     e = checks.validate_extraction({"is_payment_screenshot": True, "time": "11 Dec 2026, 01:59 PM"})
     assert e.time == "2026-12-11T13:59:00+05:00"
+
+
+# ---- incoming_pending: NOT_YET, never PAKKA on its own -------------------------------------------
+def test_pending_payment_gives_not_yet_and_is_never_claimed():
+    s = store_with(make_payment(status="incoming_pending"))
+    r = run(s, ex())
+    assert r.verdict == "NOT_YET" and r.detail["pending"] is True
+    assert checks.recheck_until(r, NOW) == (NOW + timedelta(minutes=35)).isoformat()
+    assert s.payments[TXN]["status"] == "incoming_pending"
+
+
+def test_pending_check_stays_not_yet_after_5_minutes_then_upgrades_when_credited():
+    s = store_with(make_payment(status="incoming_pending"))
+    r = run(s, ex(), "c9")
+    item = {"check_id": "c9", "created_at": NOW.isoformat(), "extracted": ex().to_dict(), "verdict": r.verdict,
+            "detail": r.detail, "recheck_until": checks.recheck_until(r, NOW)}
+    assert checks.rematch(s, item, NOW + timedelta(minutes=20)) is None  # not NOT_FOUND, not PAKKA
+    assert checks.rematch(s, item, NOW + timedelta(hours=3)) is None
+    s.payments[TXN]["status"] = "unused"  # credited SMS arrived
+    assert checks.rematch(s, item, NOW + timedelta(hours=3)).verdict == "PAKKA"
+
+
+def test_pending_not_used_for_probable_fallback():
+    s = store_with(make_payment(status="incoming_pending"))
+    assert run(s, ex(txn_id=None)).verdict == "NOT_YET"

@@ -5,11 +5,24 @@ import "@fontsource/noto-nastaliq-urdu/400.css";
 import "./styles.css";
 import App from "./App.jsx";
 import HelperScreen from "./pages/HelperScreen.jsx";
+import LoginScreen from "./pages/LoginScreen.jsx";
+import { getSession, toLogin } from "./session.js";
 
-const isHelper = window.location.pathname.replace(/\/+$/, "") === "/helper";
+// Screen choice only: every API call is authorised server-side by role.
+function route() {
+  const path = window.location.pathname.replace(/\/+$/, "") || "/";
+  if (path === "/login") return <LoginScreen />;
+  const session = getSession();
+  if (!session) {
+    toLogin(path);
+    return null;
+  }
+  if (path === "/helper") return <HelperScreen session={session} />;
+  if (session.role !== "owner") {
+    window.location.replace("/helper");
+    return null;
+  }
+  return <App session={session} />;
+}
 
-createRoot(document.getElementById("root")).render(
-  <StrictMode>
-    {isHelper ? <HelperScreen /> : <App />}
-  </StrictMode>,
-);
+createRoot(document.getElementById("root")).render(<StrictMode>{route()}</StrictMode>);

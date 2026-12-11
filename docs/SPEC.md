@@ -23,6 +23,17 @@ Payment SMS arrive via:
 
 Parse amount, txn_id, time, sender. Dedupe by txn_id. Ignore non-payment SMS. Mask names/numbers in API responses.
 
+**Wallet-agnostic:** any bank or wallet (banks via RAAST, NayaPay, SadaPay, JazzCash, Easypaisa, ...). The parser
+keys on wording and direction, not on one wallet's format.
+
+**Direction rules ("will be received" ≠ received):**
+- Received / credited → payment `status = unused` (pakka, claimable by a check).
+- "Will be received within N minutes" → payment `status = incoming_pending` (kacha). A check matching it is
+  NOT_YET with "Paisay raste mein hain — abhi pakka nahi"; it NEVER becomes PAKKA on its own. It becomes
+  `unused` only when a received/credited SMS with the same TID (and same amount) arrives, or the owner confirms
+  it manually (logged).
+- Sent / debited (e.g. "has been successfully sent to ... via RAAST") → ignored.
+
 ### 2. Pakka Check
 Helper uploads customer screenshot -> AI extracts `{amount, txn_id, time, sender}` -> verdict:
 - **PAKKA**: txn found, unused, same amount; claim it with a DynamoDB conditional write so it can't be claimed twice.

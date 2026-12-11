@@ -10,7 +10,7 @@ Spec: [docs/SPEC.md](docs/SPEC.md) · Design: [docs/DESIGN.md](docs/DESIGN.md)
 | `infra/` | AWS CDK (Python): DynamoDB, Lambda, HTTP API, Amplify app |
 | `frontend/` | React (Vite) mobile-first web app |
 | `samples/` | Made-up SAMPLE SMS and wallet-history screenshot |
-| `scripts/` | `deploy.sh` (full deploy), `shot.py` (360px screenshots) |
+| `scripts/` | `deploy.sh` (full deploy), `seed_users.py`, live/browser test scripts, `check_urdu.py`, `make_receipts.py` |
 
 ## Setup
 ```bash
@@ -29,11 +29,34 @@ secret) is written to `.secrets/ingest-url.txt`, which is git-ignored. Never com
 
 Change the AI model with one setting: `model_id` in `infra/cdk.json` (becomes the Lambda's `MODEL_ID`).
 
-## API (Step 2)
-| Method | Path | Notes |
-|---|---|---|
-| POST | `/sms/ingest?token=…` | Phone forwarder, JSON `{"from","text"}` |
-| POST | `/sms/paste` | `{"text"}` one or many SMS (blank-line separated) |
-| POST | `/payments/import-history` | `{"image_base64","media_type"}` one wallet-history screenshot |
-| GET | `/payments` | Masked list, newest first; never returns raw SMS |
-| GET | `/feed/health` | `live` (<2h) / `quiet` (<24h) / `stale` / `never` |
+## Login
+
+- Owner: `<WebUrl>/login`, helpers: `<WebUrl>/helper` (redirects to login). Seed users: owner "Maalik",
+  SAMPLE helpers "Bilal" and "Usman".
+- 6-digit PINs are generated at deploy into SSM SecureStrings `/paisa-pakka/pins/<user_id>`; the users table
+  stores only salted PBKDF2-SHA256 hashes. Read a PIN:
+  `aws ssm get-parameter --profile haffi-dev --region ap-southeast-2 --name /paisa-pakka/pins/owner --with-decryption --query Parameter.Value --output text`
+- To change a PIN: overwrite the SSM parameter and re-run `scripts/deploy.sh` (the seed step re-hashes it).
+- 5 wrong PINs lock a user for 5 minutes. Tokens are HMAC-signed (key in SSM `/paisa-pakka/token-secret`), 12 h.
+
+## API
+
+Roles are enforced server-side in `backend/paisa/handler.py` (`Authorization: Bearer <token>`).
+
+| Method | Path | Who | Notes |
+|---|---|---|---|
+| GET | `/auth/users` | public | Names for the login picker |
+| POST | `/auth/login` | public | `{"user_id","pin"}` → token; 401 wrong, 423 locked |
+| POST | `/sms/ingest?token=…` | ingest token | Phone forwarder, JSON `{"from","text"}` |
+| POST | `/checks/upload-url` | helper | Presigned POST for one JPEG (key includes the helper id) |
+| POST | `/checks` | helper | `{"s3_key"}` → verdict |
+| GET | `/checks`, `/checks/{id}` | helper | Own checks only (owner: all) |
+| POST | `/checks/{id}/release` | helper | `{"reason": rush/regular/owner_ok/other, "text"}`; one-way, alerts owner |
+| POST | `/checks/{id}/decision` | owner | PROBABLE: `{"decision": "confirm"/"reject"}` |
+| POST | `/sms/paste` | owner | `{"text"}` one or many SMS |
+| POST | `/payments/import-history` | owner | One wallet-history screenshot |
+| GET | `/payments` | owner | Masked list; never returns raw SMS |
+| POST | `/payments/{txn}/confirm` | owner | Kacha (`incoming_pending`) → received, by hand |
+| GET | `/feed/health` | owner | `live` / `quiet` / `stale` / `never` |
+| GET | `/alerts`, POST `/alerts/seen` | owner | Released-without-confirmation alerts + badge |
+| GET | `/admin/sample-data`, POST `/admin/sample-data/reset` | owner | Counts / delete items marked `sample=true` (`{"confirm":"RESET"}`) |

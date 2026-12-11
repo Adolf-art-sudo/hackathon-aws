@@ -25,7 +25,7 @@ def mask_txn(txn_id: str) -> str:
 
 def public_payment(item: dict) -> dict:
     """Shape a stored payment for API responses. Never returns raw_sms (it holds balances)."""
-    return {
+    out = {
         "txn_ref": mask_txn(item["txn_id"]),
         "amount": int(item["amount"]),
         "received_at": item["received_at"],
@@ -34,4 +34,8 @@ def public_payment(item: dict) -> dict:
         "wallet": item.get("wallet", "unknown"),
         "source": item.get("source"),
         "status": item.get("status", "unused"),
+        "sample": bool(item.get("sample")),
     }
+    if out["status"] == "incoming_pending":
+        out["confirm_id"] = item["txn_id"]  # owner-only list: needed for "confirm by hand"
+    return out

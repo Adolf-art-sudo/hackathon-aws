@@ -3,8 +3,12 @@ import { api } from "../api.js";
 import { LangToggle, storedLang } from "../components/LangToggle.jsx";
 import { MiniStamp, Stamp } from "../components/Stamp.jsx";
 import { dateTime, marginTime, rs, shrinkToBlob } from "../format.js";
-import { LangContext, T } from "../i18n.jsx";
+import { LangContext, T, ts, useLang } from "../i18n.jsx";
+import { logout } from "../session.js";
 import { feedback, unlockAudio, VERDICTS } from "../verdicts.js";
+
+const WAITING = new Set(["NOT_YET", "NOT_FOUND", "PROBABLE"]);
+const REASONS = ["rush", "regular", "owner_ok", "other"];
 
 const POLL_MS = 15_000;
 const RECHECK_TOTAL_S = 300;
@@ -28,6 +32,9 @@ function CountdownRing({ seconds }) {
   );
 }
 
+// "Will be received" SMS seen, not credited yet: no fixed deadline, so no countdown ring (keeps polling).
+const isPending = (check) => check?.verdict === "NOT_YET" && !!check.detail?.pending;
+
 function VerdictLine({ check }) {
   const ex = check.extracted || {};
   const d = check.detail || {};
@@ -40,7 +47,7 @@ function VerdictLine({ check }) {
   return (
     <p className={`verdict-line ${tone}`} role="status">
       {check.verdict === "NOT_PAYMENT" && <span aria-hidden="true" className="np-icon">? </span>}
-      <T k={check.verdict} vars={vars} />
+      <T k={isPending(check) ? "NOT_YET_PENDING" : check.verdict} vars={vars} />
     </p>
   );
 }
@@ -63,12 +70,73 @@ function CheckRow({ c }) {
       <div className="entry entry-row">
         <div className="amount num">{amount != null ? rs(amount) : "—"}</div>
         <MiniStamp verdict={c.verdict} />
+        {c.released && <T k="releasedMark" className="meta released-mark" />}
       </div>
     </li>
   );
 }
 
-export default function HelperScreen() {
+/** Feature 4: "Customer ko jane diya" + a required reason. One-way; the server alerts the owner. */
+function ReleasePanel({ check, onReleased }) {
+  const lang = useLang();
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState(null);
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  if (check.released) return <T k="releasedLine" as="p" className="verdict-line released-line" role="status" />;
+  if (!WAITING.has(check.verdict)) return null;
+  if (!open) {
+    return (
+      <button type="button" className="release-btn" onClick={() => setOpen(true)}>
+        <T k="releaseButton" />
+      </button>
+    );
+  }
+  const ready = reason && (reason !== "other" || text.trim());
+  async function send(e) {
+    e.preventDefault();
+    if (!ready || busy) return;
+    setBusy(true);
+    setFailed(false);
+    try {
+      onReleased(await api.release(check.check_id, reason, reason === "other" ? text.trim() : undefined));
+    } catch (err) {
+      if (err.status === 409 && err.body?.check) onReleased(err.body.check);
+      else setFailed(true);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <form className="release-sheet" onSubmit={send}>
+      <fieldset>
+        <T k="releaseTitle" as="legend" />
+        {REASONS.map((r) => (
+          <button key={r} type="button" className="reason" aria-pressed={reason === r} onClick={() => setReason(r)}>
+            <T k={`reason_${r}`} />
+          </button>
+        ))}
+      </fieldset>
+      {reason === "other" && (
+        <>
+          <T k="reasonOtherLabel" as="label" htmlFor="reason-text" />
+          <textarea id="reason-text" rows={2} maxLength={140} dir="auto" value={text}
+            onChange={(e) => setText(e.target.value)} placeholder={ts("reasonOtherLabel", lang)} />
+        </>
+      )}
+      <T k="releaseNote" as="p" className="note" />
+      {failed && <T k="error" as="p" className="stop" role="alert" />}
+      <div className="sheet-actions">
+        <button type="submit" className="primary" disabled={!ready || busy}><T k="releaseSend" /></button>
+        <button type="button" className="quiet" onClick={() => setOpen(false)}><T k="cancel" /></button>
+      </div>
+    </form>
+  );
+}
+
+export default function HelperScreen({ session }) {
   const [lang, setLangState] = useState(() => storedLang("pp.helper.lang", "roman"));
   const [stage, setStage] = useState(null); // uploading | checking | error | null
   const [check, setCheck] = useState(null);
@@ -164,7 +232,7 @@ export default function HelperScreen() {
     <LangContext.Provider value={lang}>
       <div className="helper">
         <header className="topbar">
-          <T k="helperName" as="h1" className="brand" />
+          <h1 className="brand">{session?.name || ts("helperName", lang)}</h1>
           <LangToggle lang={lang} setLang={setLang} />
         </header>
 
@@ -177,8 +245,9 @@ export default function HelperScreen() {
               <>
                 {stampVerdict && <Stamp verdict={stampVerdict} pressKey={press} />}
                 <VerdictLine check={check} />
-                {check.verdict === "NOT_YET" && <CountdownRing seconds={left} />}
+                {check.verdict === "NOT_YET" && !isPending(check) && <CountdownRing seconds={left} />}
                 <Extracted check={check} />
+                <ReleasePanel key={check.check_id} check={check} onReleased={(c) => { setCheck(c); loadToday(); }} />
               </>
             )}
           </section>
@@ -189,6 +258,10 @@ export default function HelperScreen() {
           ) : (
             <ul className="ledger">{today.map((c) => <CheckRow key={c.check_id} c={c} />)}</ul>
           )}
+          <div className="whoami">
+            <span>{session?.name}</span>
+            <button type="button" className="quiet" onClick={logout}><T k="logout" /></button>
+          </div>
         </main>
 
         <div className="shoot-bar">

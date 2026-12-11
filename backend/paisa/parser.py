@@ -1,10 +1,14 @@
-"""Parse wallet "money received" SMS into payment records.
+"""Parse incoming-money SMS into payment records. Wallet-agnostic: banks via RAAST, NayaPay, SadaPay,
+JazzCash, Easypaisa, ...
 
-Regex first for known formats; callers fall back to AI (see ai.py) only for
-text that looks like a payment but matches no known pattern.
+Regex first for known formats; callers fall back to AI (see ai.py) only for text that looks like
+incoming money but matches no known pattern.
 
-FORMATS BELOW ARE SAMPLE (made-up). Replace/add the owner's real redacted
-formats in KNOWN_FORMATS and in tests/test_parser.py when they arrive.
+Direction matters:
+- "received / credited"            -> status "unused"            (pakka, claimable by a check)
+- "WILL be received within N min"  -> status "incoming_pending"  (kacha: never PAKKA until credited or
+                                                                   the owner confirms it)
+- "sent to / debited"              -> ignored
 """
 from __future__ import annotations
 
@@ -26,25 +30,48 @@ class ParsedPayment:
     received_at: str  # ISO 8601 with +05:00
     sender_name: str | None
     sender_number: str | None
-    wallet: str  # jazzcash | easypaisa | unknown
+    wallet: str  # see WALLETS
+    status: str = "unused"  # "unused" (credited, claimable) | "incoming_pending" (announced, not credited)
 
     def to_dict(self) -> dict:
         return asdict(self)
 
 
+PENDING = "incoming_pending"
+WALLETS = ("jazzcash", "easypaisa", "nayapay", "sadapay", "raast", "bank", "unknown")
+
+
+def normalize_wallet(name: str | None) -> str:
+    n = re.sub(r"[^a-z]", "", (name or "").lower())
+    for w in WALLETS[:-1]:
+        if w in n:
+            return w
+    return "bank" if "bank" in n or n.endswith("bl") else "unknown"
+
+
 @dataclass
 class Format:
-    wallet: str
+    wallet: str  # fixed wallet, or "" to read it from the (?P<wallet>...) group
     pattern: re.Pattern
-    time_formats: tuple[str, ...]
+    time_formats: tuple[str, ...]  # empty = SMS has no time: use the arrival time
+    status: str = "unused"
 
 
-def _fmt(wallet: str, regex: str, *time_formats: str) -> Format:
-    return Format(wallet, re.compile(regex, re.IGNORECASE | re.DOTALL), time_formats)
+def _fmt(wallet: str, regex: str, *time_formats: str, status: str = "unused") -> Format:
+    return Format(wallet, re.compile(regex, re.IGNORECASE | re.DOTALL), time_formats, status)
 
 
 KNOWN_FORMATS: list[Format] = [
-    # SAMPLE JazzCash:
+    # REAL (owner's, redacted) — incoming but NOT yet credited -> incoming_pending (kacha):
+    # "Rs 20,000.00 will be received within 30 minutes from KHAN TRADERS JazzCash A/C: 03001234567
+    #  in your NAYAPAY A/C: 03007654321. TID: 708500000003"
+    _fmt(
+        "",
+        rf"{AMOUNT}\s+will\s+be\s+received\s+within\s+\d+\s+min\w*\s+from\s+{NAME}\s+(?P<from_wallet>[A-Za-z]+)\s+"
+        rf"A/?C[:\s]*{NUMBER}\s+in\s+your\s+(?P<wallet>[A-Za-z]+)\s+A/?C[:\s]*[\d*]+\.?\s+TID[:\s]*(?P<txn>\d{{8,20}})",
+        status=PENDING,
+    ),
+    # SAMPLE (made-up) JazzCash-style:
     # "You have received Rs 2,500.00 from ALI RAZA 03001234567 on 11-Dec-2026 at 14:32.
     #  TID: 012345678901. Your JazzCash balance is Rs 10,250.00"
     _fmt(
@@ -53,7 +80,7 @@ KNOWN_FORMATS: list[Format] = [
         rf"\s+at\s+(?P<time>\d{{1,2}}:\d{{2}}(?::\d{{2}})?)\.?\s+TID[:\s]*(?P<txn>\d{{8,20}})",
         "%d-%b-%Y %H:%M", "%d-%b-%Y %H:%M:%S",
     ),
-    # SAMPLE Easypaisa:
+    # SAMPLE (made-up) Easypaisa-style:
     # "Rs. 1,500.00 received from SANA KHAN (03451234567) in your Easypaisa account.
     #  Trx ID 31234567890 at 11/12/2026 14:35. Balance: Rs. 8,000.00"
     _fmt(
@@ -64,10 +91,18 @@ KNOWN_FORMATS: list[Format] = [
     ),
 ]
 
-# Text that is clearly not "money received": never parse, never send to AI.
+# Text that is clearly not incoming money: never parse, never send to AI.
+# Includes the owner's REAL outgoing RAAST format: "... has been successfully sent to BILAL AHMED of IBAN ..."
 NOT_RECEIVED = re.compile(
     r"\b(OTP|one[-\s]?time\s+(?:password|pin)|verification\s+code|you\s+have\s+(?:sent|paid|transferred)|"
-    r"sent\s+Rs|paid\s+Rs|bill\s+payment|cash\s*out|withdraw|offer|discount|bundle|package)\b",
+    r"sent\s+Rs|paid\s+Rs|sent\s+to\s+(?!your\b)|transferred\s+to\s+(?!your\b)|debited|"
+    r"bill\s+payment|cash\s*out|withdraw|offer|discount|bundle|package)\b",
+    re.IGNORECASE,
+)
+# Announced-but-not-credited wording: must never be stored as received.
+PENDING_HINT = re.compile(
+    r"will\s+be\s+(?:received|credited|transferred)|within\s+\d+\s+min|in\s+process|being\s+processed|"
+    r"on\s+(?:its|the)\s+way|pending",
     re.IGNORECASE,
 )
 # Hints that text MIGHT be a payment in an unknown format (worth an AI call).
@@ -113,22 +148,27 @@ def parse_time(date: str, time: str, formats: tuple[str, ...]) -> str:
     raise ValueError(f"unrecognised date/time: {date} {time}")
 
 
-def parse_known(text: str) -> list[ParsedPayment]:
-    """Return every known-format payment found in text (handles many SMS pasted together)."""
+def parse_known(text: str, arrived_at: str | None = None) -> list[ParsedPayment]:
+    """Return every known-format payment found in text (handles many SMS pasted together).
+    arrived_at: when the SMS arrived (ISO); used for formats that carry no time of their own."""
     found: dict[str, ParsedPayment] = {}
     for fmt in KNOWN_FORMATS:
         for m in fmt.pattern.finditer(text):
-            try:
-                received_at = parse_time(m["date"], m["time"], fmt.time_formats)
-            except ValueError:
-                continue
+            if fmt.time_formats:
+                try:
+                    received_at = parse_time(m["date"], m["time"], fmt.time_formats)
+                except ValueError:
+                    continue
+            else:
+                received_at = arrived_at or datetime.now(PKT).replace(microsecond=0).isoformat()
             p = ParsedPayment(
                 txn_id=m["txn"],
                 amount=to_rupees(m["amount"]),
                 received_at=received_at,
                 sender_name=" ".join(m["name"].split()).title() or None,
                 sender_number=normalize_number(m["number"]),
-                wallet=fmt.wallet,
+                wallet=fmt.wallet or normalize_wallet(m["wallet"]),
+                status=fmt.status,
             )
             found.setdefault(p.txn_id, p)
     return list(found.values())
@@ -173,14 +213,16 @@ def parse_any_time(value) -> str | None:
     return (t if t.tzinfo else t.replace(tzinfo=PKT)).isoformat()
 
 
-def validate_ai_payment(raw: dict, source_text: str | None) -> ParsedPayment | None:
-    """Accept an AI-extracted payment only if it is complete and (for SMS) grounded in the text."""
+def validate_ai_payment(raw: dict, source_text: str | None, arrived_at: str | None = None) -> ParsedPayment | None:
+    """Accept an AI-extracted payment only if it is complete and (for SMS) grounded in the text.
+    For SMS, a missing time falls back to the arrival time; "will be received" wording forces incoming_pending."""
     try:
         txn_id = re.sub(r"\s", "", str(raw.get("txn_id") or ""))
         amount = parse_amount(raw.get("amount"))
         if amount is None:
             return None
-        received_at = datetime.fromisoformat(parse_any_time(raw.get("received_at")) or "invalid")
+        when = parse_any_time(raw.get("received_at")) or (arrived_at if source_text is not None else None)
+        received_at = datetime.fromisoformat(when or "invalid")
     except (TypeError, ValueError):
         return None
     if not re.fullmatch(r"[A-Za-z0-9]{6,24}", txn_id) or amount <= 0:
@@ -191,12 +233,13 @@ def validate_ai_payment(raw: dict, source_text: str | None) -> ParsedPayment | N
             return None  # model invented something not in the SMS
     if received_at.tzinfo is None:
         received_at = received_at.replace(tzinfo=PKT)
-    wallet = str(raw.get("wallet") or "unknown").lower()
+    pending = raw.get("is_pending") is True or bool(source_text and PENDING_HINT.search(source_text))
     return ParsedPayment(
         txn_id=txn_id,
         amount=amount,
         received_at=received_at.isoformat(),
         sender_name=(str(raw["sender_name"]).strip().title() if raw.get("sender_name") else None),
         sender_number=normalize_number(raw.get("sender_number")),
-        wallet=wallet if wallet in ("jazzcash", "easypaisa") else "unknown",
+        wallet=normalize_wallet(raw.get("wallet")),
+        status=PENDING if pending else "unused",
     )

@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from paisa import handler, masking, service
-from conftest import FakeStore
+from conftest import FakeStore, http
 from test_parser import EASY, JAZZ
 
 OTP = "Your OTP for JazzCash login is 482913."
@@ -74,9 +74,6 @@ def test_mask_name(name, expected):
 
 
 # ---- handler routing / auth -------------------------------------------------
-def http(method, path, body=None, qs=None):
-    return {"requestContext": {"http": {"method": method}}, "rawPath": path,
-            "queryStringParameters": qs, "body": json.dumps(body) if body is not None else None}
 
 
 @pytest.fixture
@@ -116,3 +113,37 @@ def test_bad_json_and_unknown_route(fake):
 def test_import_history_rejects_bad_media(fake):
     r = handler.main(http("POST", "/payments/import-history", {"media_type": "text/html", "image_base64": "AA=="}))
     assert r["statusCode"] == 400
+
+
+# ---- incoming_pending (kacha) lifecycle ---------------------------------------------------------
+from test_parser import REAL_PENDING  # noqa: E402
+
+CREDITED = "SAMPLE Rs 20,000 received from KHAN TRADERS in your NayaPay. TID: 708500000003"
+
+
+def credited_ai(amount=20000):
+    return lambda _: {"is_payment_received": True, "txn_id": "708500000003", "amount": amount}
+
+
+def test_pending_stored_as_kacha_then_credited_sms_promotes_it():
+    s = FakeStore()
+    r = service.ingest_sms_text(s, REAL_PENDING, "forwarder", "forwarder", no_ai)
+    assert r["added"] == 1 and s.payments["708500000003"]["status"] == "incoming_pending"
+    r = service.ingest_sms_text(s, CREDITED, "forwarder", "forwarder", credited_ai())
+    assert (r["added"], r["credited"]) == (0, 1)
+    assert s.payments["708500000003"]["status"] == "unused"
+    assert [a["event"] for a in s.audit][-1] == "PAYMENT_CREDITED"
+
+
+def test_credited_amount_differs_keeps_pending_and_logs_conflict():
+    s = FakeStore()
+    service.ingest_sms_text(s, REAL_PENDING, "forwarder", "forwarder", no_ai)
+    r = service.ingest_sms_text(s, CREDITED.replace("20,000", "2,000"), "forwarder", "forwarder", credited_ai(2000))
+    assert r["conflicts"] == 1 and s.payments["708500000003"]["status"] == "incoming_pending"
+    assert s.audit[-1]["event"] == "PAYMENT_AMOUNT_CONFLICT"
+
+
+def test_pending_sms_twice_is_duplicate():
+    s = FakeStore()
+    service.ingest_sms_text(s, REAL_PENDING, "paste", "owner", no_ai)
+    assert service.ingest_sms_text(s, REAL_PENDING, "paste", "owner", no_ai)["duplicates"] == 1
