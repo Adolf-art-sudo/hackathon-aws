@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api.js";
+import ErrorLine from "../components/ErrorLine.jsx";
 import { MiniStamp } from "../components/Stamp.jsx";
 import { dayLabel, marginTime, rs, walletName } from "../format.js";
 import { T, ts, useLang } from "../i18n.jsx";
@@ -262,11 +263,12 @@ export default function HisaabPage({ onOpenStaff }) {
     return () => clearInterval(id);
   }, [load]);
 
-  if (!d) return failed ? <T k="error" as="p" className="stop" role="alert" /> : <T k="working" as="p" className="meta" />;
+  if (!d) return failed ? <ErrorLine onRetry={load} /> : <T k="loading" as="p" className="meta" role="status" />;
   const empty = d.chase.length === 0 && d.older.length === 0;
   const by = d.totals.kacha_by_kind;
   return (
     <>
+      {failed && <ErrorLine onRetry={load} />}{/* the numbers below are the last good ones */}
       {d.alerts_unseen > 0 && (
         <button type="button" className="alert-line" dir={dir} onClick={onOpenStaff}>
           <span aria-hidden="true">🔔 </span><T k="alertLine" vars={{ n: d.alerts_unseen }} />

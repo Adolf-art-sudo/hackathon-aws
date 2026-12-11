@@ -55,14 +55,25 @@ Helper can let customer go on NOT_YET/NOT_FOUND only by pressing a button + reas
 Per day / per helper: checks vs payments, releases never matched, payments with no check.
 `audit_log` is append-only (no update/delete code paths).
 
-### 6. Cheque Calendar
-Cheque photo -> AI extracts bank, number, payer, date, amount in figures AND words (flag mismatch) -> owner confirms fields -> statuses upcoming/due/deposited/cleared/bounced; reminders via EventBridge Scheduler; payer bounce count. Store account number last 4 digits only.
-
 ### 7. Pakka vs Kacha dashboard
 Confirmed vs promised money + chase list. No AI.
 
 ### 8. Approved reminders
 AI drafts polite Roman Urdu reminder (never threats/legal language) -> owner edits & approves -> opens WhatsApp click-to-chat link; owner presses send. Log it.
+
+## Input sources (as built)
+SMS forwarder / pasted text / wallet-history screenshot (above) and **NayaPay e-mail** via a Google Apps Script
+forwarder (`forwarders/gmail-forwarder.gs`): forwarded only when DMARC and DKIM pass for the wallet's real domain
+and only for mail received after a start cutoff (`START_AFTER`). Transaction IDs: alphanumeric, 6+ chars, at least
+one digit.
+
+## Roadmap (not built; cut at feature freeze)
+- **Cheque Calendar (was Feature 6):** cheque photo -> AI extracts bank, number, payer, date, amount in figures AND
+  words (flag mismatch) -> owner confirms fields -> statuses upcoming/due/deposited/cleared/bounced; reminders via
+  EventBridge Scheduler; payer bounce history. Store account number last 4 digits only. Uncleared post-dated cheques
+  would be one more entry in `recon.KACHA_SOURCES`.
+- Android SMS-forwarding app (today: iPhone Shortcut / forwarder script / paste), bank and Raast APIs, stock
+  reconciliation, multi-shop.
 
 ## Stack
 - React (Vite), mobile-first, on Amplify Hosting
@@ -79,4 +90,4 @@ AI drafts polite Roman Urdu reminder (never threats/legal language) -> owner edi
 All demo data made-up and labelled SAMPLE, except the owner's own real transactions (masked).
 
 ## Build order
-1 -> 2 -> 3+4 -> 5 -> 7 -> 8 -> 6. Feature freeze 4:00 AM.
+1 -> 2 -> 3+4 -> 5 -> 7 -> 8 -> 6 (dashboard). Cheque calendar cut: see Roadmap.

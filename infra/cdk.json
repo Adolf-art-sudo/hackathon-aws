@@ -1,6 +1,7 @@
 {
   "app": "python app.py",
   "context": {
-    "model_id": "apac.amazon.nova-lite-v1:0"
+    "model_id": "apac.amazon.nova-lite-v1:0",
+    "shop_name": "Haffi General Store (SAMPLE)"
   }
 }

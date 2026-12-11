@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api.js";
+import ErrorLine from "../components/ErrorLine.jsx";
 import { marginTime, rs, shrinkImage, walletName } from "../format.js";
 import { T, ts, useLang } from "../i18n.jsx";
 
@@ -95,6 +96,7 @@ function LedgerRow({ p, onChange }) {
 export default function PaymentsInbox() {
   const lang = useLang();
   const [payments, setPayments] = useState(null);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [health, setHealth] = useState(null);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(null); // "paste" | "import" | null
@@ -106,8 +108,9 @@ export default function PaymentsInbox() {
       const [p, h] = await Promise.all([api.payments(), api.health()]);
       setPayments(p.payments);
       setHealth(h);
+      setLoadFailed(false);
     } catch {
-      setPayments((cur) => cur ?? []);
+      setLoadFailed(true); // a failed load is never shown as "no payments"
     }
   }, []);
 
@@ -184,6 +187,8 @@ export default function PaymentsInbox() {
         <ResultLine result={result} />
       </div>
 
+      {!payments && !loadFailed && <T k="loading" as="p" className="meta" role="status" />}
+      {loadFailed && <ErrorLine onRetry={refresh} />}
       {payments && payments.length === 0 && <T k="empty" as="p" className="empty" />}
       {payments && payments.length > 0 && (
         <ul className="ledger" aria-label={ts("inboxTitle", lang)}>

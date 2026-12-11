@@ -40,6 +40,9 @@ const S = {
     ur: "کچھ مسئلہ ہوا — دوبارہ کوشش کریں",
     en: "Something went wrong — try again",
   },
+  retrying: { roman: "Dobara koshish ho rahi hai…", ur: "دوبارہ کوشش ہو رہی ہے…", en: "Trying again…" },
+  retryBtn: { roman: "Dobara koshish karein", ur: "دوبارہ کوشش کریں", en: "Try again" },
+  loading: { roman: "Load ho raha hai…", ur: "لوڈ ہو رہا ہے…", en: "Loading…" },
   empty: {
     roman: "Abhi koi payment nahi. Upar SMS paste karein.",
     ur: "ابھی کوئی پیمنٹ نہیں۔ اوپر ایس ایم ایس پیسٹ کریں۔",
@@ -53,9 +56,7 @@ const S = {
   feedLast: { roman: "Aakhri: {t}", ur: "آخری: {t}", en: "Last: {t}" },
   tabHisaab: { roman: "Hisaab", ur: "حساب", en: "Hisaab" },
   tabPaisay: { roman: "Paisay", ur: "پیسے", en: "Paisay" },
-  tabCheque: { roman: "Cheque", ur: "چیک", en: "Cheque" },
   tabStaff: { roman: "Staff", ur: "اسٹاف", en: "Staff" },
-  soon: { roman: "Jald", ur: "جلد", en: "Soon" },
 
   // ---- helper screen ----
   helperName: { roman: "Helper", ur: "ہیلپر", en: "Helper" },
@@ -146,7 +147,6 @@ const S = {
   releasedMark: { roman: "Jane diya", ur: "جانے دیا", en: "Let go" },
 
   // ---- owner: placeholders ----
-  comingSoon: { roman: "Jald aa raha hai", ur: "جلد آ رہا ہے", en: "Coming soon" },
 
   // ---- owner: kacha payments ----
   kacha: { roman: "Kacha — raste mein", ur: "کچا — راستے میں", en: "Kacha — on the way" },

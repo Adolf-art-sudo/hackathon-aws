@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api.js";
+import ErrorLine from "../components/ErrorLine.jsx";
+import RetryBanner from "../components/RetryBanner.jsx";
 import { LangToggle, storedLang } from "../components/LangToggle.jsx";
 import { MiniStamp, Stamp } from "../components/Stamp.jsx";
 import { dateTime, marginTime, normalisePkMobile, rs, shrinkToBlob } from "../format.js";
@@ -156,6 +158,7 @@ export default function HelperScreen({ session }) {
   const [check, setCheck] = useState(null);
   const [press, setPress] = useState(0);
   const [today, setToday] = useState([]);
+  const [todayFailed, setTodayFailed] = useState(false);
   const [left, setLeft] = useState(0);
   const offset = useRef(0); // server clock - device clock (ms)
   const fileRef = useRef(null);
@@ -171,8 +174,9 @@ export default function HelperScreen({ session }) {
   const loadToday = useCallback(async () => {
     try {
       setToday((await api.todayChecks()).checks);
+      setTodayFailed(false);
     } catch {
-      /* keep last list on flaky data */
+      setTodayFailed(true); // keep the last list, but say so
     }
   }, []);
 
@@ -250,6 +254,7 @@ export default function HelperScreen({ session }) {
           <LangToggle lang={lang} setLang={setLang} />
         </header>
 
+        <RetryBanner />
         <main className="page helper-page">
           <section className="verdict-area" aria-live="polite">
             {busy && <T k={stage} as="p" className="stage" />}
@@ -267,7 +272,8 @@ export default function HelperScreen({ session }) {
           </section>
 
           <T k="todayChecks" as="h2" className="section-title" />
-          {today.length === 0 ? (
+          {todayFailed && <ErrorLine onRetry={loadToday} />}
+          {today.length === 0 && !todayFailed ? (
             <T k="noChecks" as="p" className="empty" />
           ) : (
             <ul className="ledger">{today.map((c) => <CheckRow key={c.check_id} c={c} />)}</ul>

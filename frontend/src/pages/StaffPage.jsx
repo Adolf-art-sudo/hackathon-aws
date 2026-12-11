@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api.js";
+import ErrorLine from "../components/ErrorLine.jsx";
 import { MiniStamp } from "../components/Stamp.jsx";
 import { addDays, businessDate, dateTime, dayLabel, marginTime, rs, walletName } from "../format.js";
 import { T, ts, useLang } from "../i18n.jsx";
@@ -201,8 +202,8 @@ function Hisaab({ day, onDecided }) {
     load();
     onDecided?.();
   };
-  if (failed) return <T k="error" as="p" className="stop" role="alert" />;
-  if (!r) return <T k="working" as="p" className="meta" />;
+  if (failed) return <ErrorLine onRetry={load} />;
+  if (!r) return <T k="loading" as="p" className="meta" role="status" />;
   return (
     <>
       <div className="totals">
@@ -244,10 +245,13 @@ function Audit({ day, people }) {
   const lang = useLang();
   const [who, setWho] = useState("");
   const [entries, setEntries] = useState(null);
-  useEffect(() => {
+  const [failed, setFailed] = useState(false);
+  const load = useCallback(() => {
     setEntries(null);
-    api.audit(day, who).then((r) => setEntries(r.entries)).catch(() => setEntries([]));
+    setFailed(false);
+    api.audit(day, who).then((r) => setEntries(r.entries)).catch(() => setFailed(true));
   }, [day, who]);
+  useEffect(load, [load]);
   const name = (id) => people[id] || id;
   return (
     <section aria-label={ts("viewAudit", lang)}>
@@ -257,6 +261,8 @@ function Audit({ day, people }) {
           <button key={id} type="button" aria-pressed={who === id} onClick={() => setWho(id)}>{n}</button>
         ))}
       </div>
+      {!entries && !failed && <T k="loading" as="p" className="meta" role="status" />}
+      {failed && <ErrorLine onRetry={load} />}
       {entries && entries.length === 0 && <T k="noAudit" as="p" className="empty" />}
       {entries && entries.length > 0 && (
         <ul className="ledger">
@@ -344,6 +350,7 @@ export default function StaffPage({ onAlertsSeen }) {
   const [day, setDay] = useState(today);
   const [view, setView] = useState("hisaab");
   const [alerts, setAlerts] = useState(null);
+  const [alertsFailed, setAlertsFailed] = useState(false);
   const [verify, setVerify] = useState(null);
   const [people, setPeople] = useState({});
 
@@ -351,12 +358,13 @@ export default function StaffPage({ onAlertsSeen }) {
     try {
       const a = await api.alerts();
       setAlerts(a.alerts);
+      setAlertsFailed(false);
       if (a.unseen) {
         await api.alertsSeen(); // "Naya" stays visible for this visit; badge clears
         onAlertsSeen?.();
       }
     } catch {
-      setAlerts((cur) => cur ?? []);
+      setAlertsFailed(true);
     }
   }, [onAlertsSeen]);
 
@@ -388,6 +396,8 @@ export default function StaffPage({ onAlertsSeen }) {
 
       <section aria-labelledby="alerts-title" className="recon-block">
         <T k="alertsTitle" as="h2" className="section-title" id="alerts-title" />
+        {!alerts && !alertsFailed && <T k="loading" as="p" className="meta" role="status" />}
+        {alertsFailed && <ErrorLine onRetry={loadAlerts} />}
         {alerts && alerts.length === 0 && <T k="noAlerts" as="p" className="empty" />}
         {alerts && alerts.length > 0 && (
           <ul className="ledger">

@@ -125,7 +125,7 @@ button:disabled { cursor: default; color: #5b6472; border-color: #8a93a0; }
   position: fixed;
   inset: auto 0 0 0;
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(3, 1fr);
   background: var(--paper);
   border-top: 2px solid var(--rule);
   padding-bottom: env(safe-area-inset-bottom);
@@ -144,10 +144,8 @@ button:disabled { cursor: default; color: #5b6472; border-color: #8a93a0; }
   line-height: 1.3;
 }
 .tabbar .ur { line-height: 1.7; font-size: 17px; }
-.tabbar .tab-soon.ur { font-size: 13px; }
 .tab-icon { font-size: 22px; }
 .tabbar button[aria-current="page"] { color: var(--blue); border-top-color: var(--blue); }
-.tab-soon { font-size: 12px; }
 
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
@@ -296,3 +294,12 @@ button.danger { border-color: var(--red); color: var(--red); }
   color: var(--green); background: var(--paper); border: 3px solid var(--green); border-radius: 2px; text-decoration: none; }
 .whatsapp-btn:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
 .remind-hist { list-style: none; margin: 4px 0 0; padding: 0; }
+
+/* ===== Final step: retry banner + error line ===== */
+.retry-banner { position: sticky; top: 0; z-index: 5; margin: 0; padding: 10px 16px; font-size: 18px; text-align: center;
+  color: var(--ink); background: #FFF4DC; border-bottom: 2px solid var(--amber); }
+.error-line { display: grid; gap: 8px; margin: 12px 0; }
+.error-line p { margin: 0; }
+/* Chromium's date input keeps :focus on the input while its inner day/month/year/picker parts have keyboard focus;
+   :focus-visible does not always match there, so use :focus for this one control. */
+.day-picker input:focus { outline: 3px solid var(--blue); outline-offset: 2px; }

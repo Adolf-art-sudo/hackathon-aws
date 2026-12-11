@@ -75,7 +75,7 @@ One screen.
 Ledger-page style.
 - **Dashboard top:** "Pakka Rs X" (green) and "Kacha Rs Y" (blue) as huge numbers.
 - **Below:** chase list as ledger lines with action buttons on rows.
-- **Bottom tab bar** with icon + word: Hisaab, Paisay, Cheque, Staff.
+- **Bottom tab bar** with icon + word: Hisaab, Paisay, Staff (the Cheque tab was cut with the cheque calendar; see SPEC roadmap).
 
 ## Quality floor
 - Tap targets >= 56px.

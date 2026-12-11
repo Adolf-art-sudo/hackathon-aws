@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../api.js";
+import ErrorLine from "../components/ErrorLine.jsx";
+import RetryBanner from "../components/RetryBanner.jsx";
 import { LangToggle, storedLang } from "../components/LangToggle.jsx";
 import { LangContext, T, ts } from "../i18n.jsx";
 import { getSession, homeFor, saveSession } from "../session.js";
@@ -36,8 +38,13 @@ export default function LoginScreen() {
       window.location.replace(nextPath(s.role));
       return;
     }
-    api.users().then((r) => setUsers(r.users)).catch(() => setError({ k: "error" }));
+    loadUsers();
   }, []);
+
+  function loadUsers() {
+    setError(null);
+    api.users().then((r) => setUsers(r.users)).catch(() => setError({ k: "error", load: true }));
+  }
 
   function press(key) {
     setError(null);
@@ -73,11 +80,14 @@ export default function LoginScreen() {
         <LangToggle lang={lang} setLang={setLang} />
       </header>
 
+      <RetryBanner />
       <main className="page login-page">
         {!user && (
           <>
             <T k="loginTitle" as="h2" className="section-title" />
-            {error && <T k={error.k} as="p" className="verdict-line stop" role="alert" />}
+            {error?.load && <ErrorLine onRetry={loadUsers} />}
+            {error && !error.load && <T k={error.k} as="p" className="verdict-line stop" role="alert" />}
+            {!users && !error && <T k="loading" as="p" className="meta" role="status" />}
             <ul className="ledger">
               {(users || []).map((u) => (
                 <li key={u.user_id} className="ledger-row">
